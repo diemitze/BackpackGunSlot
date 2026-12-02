@@ -6,11 +6,7 @@ using UnityEngine;
 
 namespace BackpackGunSlot.GunOnPack
 {
-    /// <summary>
-    /// A pack worn by a player or bot. The bag is a skinned mesh, so the gun is skinned the same way:
-    /// each tie point follows the bones that move the nearest bit of the bag, weighted as the game
-    /// weights them there.
-    /// </summary>
+    // Skinned like the bag: each tie point follows the bones that move the nearest bit of it.
     internal sealed class WornMount : Mount
     {
         private const int Neighbours = 24;
@@ -25,7 +21,6 @@ namespace BackpackGunSlot.GunOnPack
         private Vector3[] _vertices;
         private BoneWeight[] _weights;
 
-        /// <summary>The bones that move one point of the bag, and how much each counts.</summary>
         private sealed class Skin
         {
             internal int[] Bones;
@@ -44,17 +39,11 @@ namespace BackpackGunSlot.GunOnPack
         protected override CompoundItem Pack =>
             _body != null ? _body.Equipment?.GetSlot(EquipmentSlot.Backpack)?.ContainedItem as CompoundItem : null;
 
-        /// <summary>
-        /// The game binds a pack model to the body's skeleton when it dresses the body and empties its
-        /// bones when it puts the model away (Diz.Skinning.Skin), so a changed root bone means the
-        /// bones this gun follows are no longer the bag's.
-        /// </summary>
+        // The game empties a model's bones when putting it away (Diz.Skinning.Skin): new root, stale bones.
         protected override bool Rebound => _skin != null && _skin.rootBone != _rootBone;
 
-        /// <summary>Your own gun is in the way of the camera in first person.</summary>
         protected override bool HideGun => _yours && _body.PointOfView.Value == EPointOfView.FirstPerson;
 
-        /// <summary>The bag's main mesh: the skinned renderer with the most vertices.</summary>
         protected override Renderer FindPackRenderer()
         {
             if (!_body.SlotViews.TryGetByKey(EquipmentSlot.Backpack, out var view) || view?.Dresses == null) return null;
@@ -124,7 +113,6 @@ namespace BackpackGunSlot.GunOnPack
             return true;
         }
 
-        /// <summary>The frame from the lowest and highest spine bones the pack is bound to.</summary>
         private bool SpineFrame(Vector3 centre, out PackFrame frame)
         {
             int low = -1, high = -1, lowRank = int.MaxValue, highRank = int.MinValue;
@@ -152,7 +140,7 @@ namespace BackpackGunSlot.GunOnPack
 
         private Vector3 BindPosition(int bone) => _bindposes[bone].inverse.MultiplyPoint3x4(Vector3.zero);
 
-        /// <summary>No usable spine in the pack's own bones (some variant meshes): the wearer's spine, as posed now.</summary>
+        // Some variant meshes have no usable spine bones: use the wearer's spine as posed now.
         private bool BodyFrame(Vector3 centre, out PackFrame frame)
         {
             frame = default;
@@ -161,11 +149,7 @@ namespace BackpackGunSlot.GunOnPack
             return true;
         }
 
-        /// <summary>
-        /// The pack's axes from the wearer's skeleton as it stands now, in the space that
-        /// <paramref name="worldToMesh"/> maps into: up along the spine (true in any pose, a ragdoll
-        /// included), right across the shoulders. Snapped to that space's own axes.
-        /// </summary>
+        // Up along the spine (true in any pose, a ragdoll included), right across the shoulders.
         private PackFrame FromWearer(Matrix4x4 worldToMesh)
         {
             var body = _body.transform;
@@ -192,7 +176,7 @@ namespace BackpackGunSlot.GunOnPack
             return right.sqrMagnitude > 1e-4f;
         }
 
-        /// <summary>Last resort when the mesh cannot be read at all: its bounds, carried by its root bone.</summary>
+        // Last resort when the mesh cannot be read: its bounds, carried by its root bone.
         private bool MeasureBounds(out PackFrame frame, out Box box)
         {
             frame = default;
@@ -212,7 +196,6 @@ namespace BackpackGunSlot.GunOnPack
             return true;
         }
 
-        /// <summary>The bones that move the bag's vertices nearest this point, weighted as the game skins them.</summary>
         protected override object Attach(Vector3 meshPoint)
         {
             if (_vertices == null) return new Skin { Bones = new[] { 0 }, Weights = new[] { 1f } };
@@ -260,7 +243,6 @@ namespace BackpackGunSlot.GunOnPack
             return new Skin { Bones = bones.ToArray(), Weights = weights.ToArray() };
         }
 
-        /// <summary>Linear blend skinning, as the GPU does it for the bag's own vertices there.</summary>
         protected override bool Pose(object attachment, out Matrix4x4 meshToWorld)
         {
             meshToWorld = default;

@@ -4,10 +4,7 @@ using UnityEngine.Rendering;
 
 namespace BackpackGunSlot.GunOnPack
 {
-    /// <summary>
-    /// Decodes raw vertex buffer bytes, as the graphics card holds them, for meshes the game keeps no
-    /// CPU copy of. Pure, so it can be checked against real modded pack buffers outside the game.
-    /// </summary>
+    // Decodes raw GPU vertex buffer bytes for meshes with no CPU copy.
     public static class VertexDecode
     {
         public static int Size(VertexAttributeFormat f)
@@ -69,7 +66,7 @@ namespace BackpackGunSlot.GunOnPack
             return v;
         }
 
-        /// <summary>Up to four influences per vertex, normalised. No weight channel means one bone per vertex.</summary>
+        // No weight channel means one bone per vertex.
         public static BoneWeight[] Weights(byte[] w, int wStride, int wOffset, VertexAttributeFormat wf, int wDim,
             byte[] ix, int iStride, int iOffset, VertexAttributeFormat iF, int iDim, int count, int boneCount)
         {
@@ -98,10 +95,14 @@ namespace BackpackGunSlot.GunOnPack
                 if (sum <= 0f) throw new InvalidOperationException($"vertex {i} has no bone weight");
                 result[i] = new BoneWeight
                 {
-                    boneIndex0 = idx[0], weight0 = wt[0] / sum,
-                    boneIndex1 = idx[1], weight1 = wt[1] / sum,
-                    boneIndex2 = idx[2], weight2 = wt[2] / sum,
-                    boneIndex3 = idx[3], weight3 = wt[3] / sum
+                    boneIndex0 = idx[0],
+                    weight0 = wt[0] / sum,
+                    boneIndex1 = idx[1],
+                    weight1 = wt[1] / sum,
+                    boneIndex2 = idx[2],
+                    weight2 = wt[2] / sum,
+                    boneIndex3 = idx[3],
+                    weight3 = wt[3] / sum
                 };
             }
             return result;

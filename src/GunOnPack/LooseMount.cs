@@ -7,7 +7,6 @@ using UnityEngine.Rendering;
 
 namespace BackpackGunSlot.GunOnPack
 {
-    /// <summary>A pack lying in the world. The bag is rigid, so the gun simply moves with its mesh.</summary>
     internal sealed class LooseMount : Mount
     {
         private static readonly List<MeshRenderer> Found = new List<MeshRenderer>();
@@ -28,7 +27,6 @@ namespace BackpackGunSlot.GunOnPack
         protected override bool CanStand => true;
         protected override CompoundItem Pack => _pack;
 
-        /// <summary>The bag's main mesh: the visible renderer with the most vertices.</summary>
         protected override Renderer FindPackRenderer()
         {
             MeshRenderer best = null;
@@ -77,7 +75,6 @@ namespace BackpackGunSlot.GunOnPack
             }
             if (waiting) return false;
 
-            // The mesh cannot be read at all: its bounds.
             Source = "bounds";
             frame = Placement.LooseFrame(bounds.size);
             var corners = new Box { Min = bounds.min, Max = bounds.max };

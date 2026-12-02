@@ -12,7 +12,6 @@ namespace BackpackGunSlot
 {
     public enum LootSlotPlacement { Below, Right }
 
-    // A pack opened in its own window.
     [HarmonyPatch(typeof(GridWindow), nameof(GridWindow.Show))]
     internal static class GridWindowSlotPatch
     {
@@ -28,7 +27,6 @@ namespace BackpackGunSlot
         }
     }
 
-    // A pack lying on the ground, shown under LOOT in the inventory screen.
     [HarmonyPatch(typeof(SimpleStashPanel), nameof(SimpleStashPanel.Show))]
     internal static class StashPanelSlotPatch
     {
@@ -46,12 +44,7 @@ namespace BackpackGunSlot
         }
     }
 
-    // The ON PACK slot beside a pack that is not worn. It uses the character screen's weapon slot
-    // (holster for pistols), as on a worn pack, and the small SPEC slot only if the character screen
-    // has never been built. Like the worn pack's slot it sits in a holder of its own size: the weapon
-    // slot stretches its item area over its whole rect, and draws its header above that rect.
-    // The loot panel scrolls and has room to the right, so there the row grows to hold the slot
-    // and it can stand upright beside the grids.
+    // Weapon slot (holster for pistols) in its own-size holder: it stretches over its rect, header above.
     internal static class LoosePackSlot
     {
         private static SlotView _specTemplate, _weaponTemplate, _holsterTemplate;
@@ -72,9 +65,7 @@ namespace BackpackGunSlot
             if (template == null) return;
             bool right = inLootPanel && Plugin.LootSlot.Value == LootSlotPlacement.Right;
             bool upright = right && weaponTemplate != null && gun != GunClass.Pistol;
-            // In a stacking window the layout puts the slot under the grids. The loot panel's layout
-            // would stack it under the grid container, whose rect can be shorter than its grids, so
-            // there the slot is always placed by hand and the row grown to hold it.
+            // Loot panel layout would put the slot under a container shorter than its grids, so place by hand.
             bool stacked = !inLootPanel && host.GetComponent<VerticalLayoutGroup>() != null;
 
             var holder = new GameObject(name, typeof(RectTransform), typeof(LayoutElement)).GetComponent<RectTransform>();
@@ -132,9 +123,7 @@ namespace BackpackGunSlot
                 Plugin.Log.LogDebug($"{name} slot on {pack.TemplateId}, stacked={stacked}, right={right}, upright={upright}");
         }
 
-        // Sizes the weapon slot to fill the holder, as the worn pack's slot fills its host: upright
-        // turned like the worn slot, the gun's silhouette while empty, clipped by the panel's scroll
-        // mask like the grids beside it.
+        // Fills the holder like the worn pack's slot, clipped by the panel's scroll mask.
         private static void FitWeaponSlot(RectTransform holder, SlotView view, SlotView template, GunClass gun, bool upright)
         {
             var size = ((RectTransform)template.transform).rect.size;
@@ -193,7 +182,6 @@ namespace BackpackGunSlot
         }
     }
 
-    // Shows the loose pack's slot once the pack is open and keeps it beside the grids.
     internal sealed class LooseSlotSync : MonoBehaviour
     {
         private RectTransform _holder;
@@ -208,8 +196,7 @@ namespace BackpackGunSlot
         private ILayoutElement[] _hostElements;
         private static readonly Vector3[] Corners = new Vector3[4];
 
-        // grow: a host in a scrolling layout. It is kept tall enough to hold the slot, or on a short
-        // screen the slot could sit below the end of the scroll range.
+        // Kept tall enough to hold the slot, or on a short screen it could sit past the scroll range.
         internal void Bind(RectTransform holder, SlotView view, LayoutElement layout, ContainedGridsView grids,
             bool stacked, bool right, CompoundItem pack, ItemController controller, RectTransform grow)
         {
@@ -253,14 +240,12 @@ namespace BackpackGunSlot
 
             var parent = (RectTransform)_holder.parent;
             GridBounds(parent, out Vector2 min, out Vector2 max);
-            // Below the grids with a gap, or upright to their right when the panel is wide enough.
             float gap = BackpackSlotBinding.SlotGap, width = _holder.rect.width;
             var at = new Vector2(min.x, min.y - gap);
             if (_right && FitsRight(parent, max.x + gap + width)) at = new Vector2(max.x + gap, max.y);
             if (((Vector2)_holder.localPosition - at).sqrMagnitude > .25f) _holder.localPosition = at;
             if (_grow == null) return;
 
-            // From the host's top edge down to the slot's bottom, never less than the host asks for itself.
             float needed = parent.rect.yMax - (at.y - _holder.rect.height);
             foreach (var element in _hostElements)
                 if (!(element is Behaviour { enabled: false }) && !(element is UnityEngine.Object o && o == null))
@@ -268,9 +253,7 @@ namespace BackpackGunSlot
             if (Mathf.Abs(_grow.minHeight - needed) > .5f) _grow.minHeight = needed;
         }
 
-        // The slot's header draws above its rect. Lower the slot by that much inside the holder and
-        // make the holder that much taller, so the header is part of what is placed and spaced.
-        // Measured each frame: the header is laid out after the slot is shown.
+        // Header draws above the slot's rect: lower the slot and grow the holder. Measured every frame.
         private void FitHeader()
         {
             var rect = (RectTransform)_view.transform;
@@ -283,7 +266,6 @@ namespace BackpackGunSlot
                 ((RectTransform)_view._slotHeader.transform).GetWorldCorners(Corners);
                 top = Mathf.Max(top, _holder.InverseTransformPoint(Corners[1]).y);
             }
-            // Holder space: its top edge is y = 0.
             if (Mathf.Abs(top) > .5f)
             {
                 rect.anchoredPosition -= new Vector2(0, top);

@@ -12,19 +12,9 @@ using UnityEngine.Rendering;
 
 namespace BackpackGunSlot.GunOnPack
 {
-    /// <summary>
-    /// Shows the gun in one pack's gun slot on that pack: loads the gun's model, places it against
-    /// the bag's side and keeps it there as the bag moves.
-    /// </summary>
-    /// <remarks>
-    /// The model is its own root, not a child of the bag: a bone moves only part of a skinned bag,
-    /// and pooled loot takes its children with it. Instead the gun is tied to the bag's surface at
-    /// two points (the strap near the top and the lowest point the gun touches) and posed from them
-    /// every frame, so it bends with the bag.
-    /// </remarks>
+    // Own root, not a bag child (pooled loot takes children along). Tied to the bag at two points.
     internal abstract class Mount
     {
-        /// <summary>Camera position this frame, set by <see cref="MountManager"/>.</summary>
         internal static Vector3? Eye;
 
         private const float RendererCheckEvery = 2f;
@@ -33,7 +23,6 @@ namespace BackpackGunSlot.GunOnPack
         internal bool PlacementDirty;
         internal float NextPoll;
 
-        // The gun in the slot, and the one that last failed (not retried until the slot changes).
         private Item _gun, _failedGun;
         private Action _unsubscribe;
         private bool _changed, _loading;
@@ -41,20 +30,17 @@ namespace BackpackGunSlot.GunOnPack
         private float _retryAt;
         private string _state = "new";
 
-        // The gun's model and what was changed on it, all put back before it returns to the pool.
         private GameObject _model, _pivot;
         private WeaponPrefab _weapon;
         private Renderer[] _renderers = Array.Empty<Renderer>();
-        // Parts the model keeps switched off itself (muzzle flashes, light beams): they stay off when
-        // the gun is shown, or they flash white.
+        // Stay off when shown, or they flash white (muzzle flashes, light beams).
         private bool[] _offByModel = Array.Empty<bool>();
-        // The gun's parts the loaded model was built from; magazine cartridges left out.
+        // Parts the model was built from, minus magazine cartridges.
         private string _builtFrom;
         private ShadowCastingMode[] _shadowModes = Array.Empty<ShadowCastingMode>();
         private Renderer _mainRenderer;
         private readonly List<Behaviour> _quieted = new List<Behaviour>();
 
-        // The bag and where on it the gun sits.
         private Renderer _packRenderer;
         private Mesh _packMesh;
         private float _nextRendererCheck;
@@ -64,14 +50,11 @@ namespace BackpackGunSlot.GunOnPack
         private Vector3 _restTop, _restBottom;
         private bool _placed, _onGround;
 
-        // What is drawn.
         private bool _hidden, _tooFar, _shadowsOff, _posed;
         private float _distance = -1f;
 
-        /// <summary>Degrees a sling bag's frame was turned to lie along the bag; 0 for other packs.</summary>
         protected float Lean;
 
-        /// <summary>How the pack was measured, for the debug log.</summary>
         protected string Source = "";
 
         internal abstract object Owner { get; }
@@ -83,22 +66,15 @@ namespace BackpackGunSlot.GunOnPack
         protected virtual bool HideGun => false;
         protected virtual bool CanStand => false;
 
-        /// <summary>The game rebound or emptied the bag's skeleton since it was measured.</summary>
         protected virtual bool Rebound => false;
 
         protected abstract Renderer FindPackRenderer();
 
-        /// <summary>
-        /// The pack in its mesh's space: its axes, its body's bounds (without straps and buckles) and
-        /// its vertices in that frame (null if the mesh cannot be read). False while the mesh is still
-        /// being read from the graphics card (<paramref name="waiting"/>) or cannot be measured.
-        /// </summary>
+        // Points are null if the mesh cannot be read; waiting while it is read back from the GPU.
         protected abstract bool Measure(Renderer renderer, out PackFrame frame, out Box box, out Vector3[] points, out bool waiting);
 
-        /// <summary>How the bag's surface around this mesh point moves.</summary>
         protected abstract object Attach(Vector3 meshPoint);
 
-        /// <summary>Mesh space to world at an attachment, as the game draws the bag this frame.</summary>
         protected abstract bool Pose(object attachment, out Matrix4x4 meshToWorld);
 
         internal static Slot GunSlot(CompoundItem pack)
@@ -117,7 +93,6 @@ namespace BackpackGunSlot.GunOnPack
             (_distance >= 0f ? $"distance {_distance:0.0} m (eye {Eye}), " : "") +
             $"pack renderer {(_packRenderer == null ? "none" : $"enabled {_packRenderer.enabled}, forced off {_packRenderer.forceRenderingOff}, active {_packRenderer.gameObject.activeInHierarchy}")}";
 
-        /// <summary>Logged as it changes, so a gun that never appears says where it stopped.</summary>
         protected void State(string state)
         {
             if (state == _state) return;
@@ -126,7 +101,7 @@ namespace BackpackGunSlot.GunOnPack
                 Plugin.Log.LogInfo($"{this} gun {_gun?.TemplateId}: {state}");
         }
 
-        /// <summary>Gives up on this gun only; the next gun in the slot gets a fresh try.</summary>
+        // Gives up on this gun only; the next one gets a fresh try.
         internal void Fail(Exception e)
         {
             Plugin.Log.LogError($"Could not show {_gun?.TemplateId} on {this}: {e}");
@@ -160,13 +135,11 @@ namespace BackpackGunSlot.GunOnPack
             if (_changed && !_loading && Time.unscaledTime >= _retryAt)
             {
                 _changed = false;
-                // Only a different build needs a new model. A bot topping up the magazine changes the
-                // gun's children too, and reloading for it swapped in a fresh, untextured model.
+                // A bot topping up the magazine also changes children; rebuilding then gave an untextured model.
                 if (_model == null || Build(_gun) != _builtFrom) Load(_gun, ++_generation);
             }
             if (_model == null)
             {
-                // Something else destroyed or pooled it: fetch it again rather than stay empty.
                 if (!_loading && !_changed) Reload("model lost, reloading");
                 return;
             }
@@ -188,11 +161,7 @@ namespace BackpackGunSlot.GunOnPack
             _retryAt = Time.unscaledTime + 1f;
         }
 
-        /// <summary>
-        /// The game swapping the bag's model: checked every couple of seconds, and straight away while
-        /// the gun is hidden with the bag. A bot's pack model is rebuilt each time its inventory changes
-        /// (looting), and the gun would otherwise stay hidden until the next check.
-        /// </summary>
+        // A bot's pack model is rebuilt when its inventory changes (looting); don't wait for the next check.
         private bool PackReplaced()
         {
             float now = Time.unscaledTime;
@@ -257,7 +226,7 @@ namespace BackpackGunSlot.GunOnPack
             }
             finally
             {
-                // A Clear during the load already reset the flag, and may have started another load.
+                // A Clear during the load already reset the flag.
                 if (generation == _generation) _loading = false;
             }
         }
@@ -318,7 +287,6 @@ namespace BackpackGunSlot.GunOnPack
                 _pivot.SetActive(false);
                 return;
             }
-            // A provisional attachment, only to read the pack's scale and whether it stands.
             _top = Attach(_frame.Out(pack.Center));
             _bottom = null;
             if (!Pose(_top, out Matrix4x4 pose))
@@ -361,7 +329,6 @@ namespace BackpackGunSlot.GunOnPack
             origin.x = Placement.Against(side, inPack, right);
             var pivot = new Vector3(origin.x + inPack.Center.x, Placement.PivotHeight(pack, bottom, top), origin.z + inPack.Center.z);
 
-            // Tied at strap height, and again where the gun last touches the bag lower down.
             float strap = Mathf.Clamp(pivot.y, pack.Min.y, pack.Max.y);
             float low = Mathf.Min(Mathf.Max(bottom, pack.Min.y + 0.03f), strap);
             _top = Attach(_frame.Out(new Vector3(side, strap, pivot.z)));
@@ -389,7 +356,6 @@ namespace BackpackGunSlot.GunOnPack
                                    $"measured from {Source} ({_packRenderer.name}, {_packMesh?.name})");
         }
 
-        /// <summary>The gun's visible meshes, in its own frame (x right, y top, z muzzle).</summary>
         private Box MeasureGun(Transform pivot, Quaternion toGun)
         {
             var gun = Box.Empty;
@@ -409,7 +375,6 @@ namespace BackpackGunSlot.GunOnPack
 
         // ---- every frame ----
 
-        /// <summary>LateUpdate: follow the bag's own visibility.</summary>
         internal void Tick()
         {
             if (!_placed || _model == null || _pivot == null) return;
@@ -423,12 +388,10 @@ namespace BackpackGunSlot.GunOnPack
             SetHidden(ShouldHide(), force: false);
         }
 
-        /// <summary>Just before rendering: pose the gun from the two ties on the bag.</summary>
         internal void Follow()
         {
             if (!_placed || _hidden || _pivot == null || _packRenderer == null) return;
-            // Nobody saw the bag or the gun last frame, not even a shadow: leave it be. If it comes
-            // into view, it catches up on the next frame.
+            // Unseen last frame, not even a shadow: skip it, it catches up when visible.
             if (_posed && !_packRenderer.isVisible && (_mainRenderer == null || !_mainRenderer.isVisible)) return;
             if (!Pose(_top, out Matrix4x4 pose)) return;
             _posed = true;
@@ -450,10 +413,7 @@ namespace BackpackGunSlot.GunOnPack
 
         // ---- what is drawn ----
 
-        /// <summary>
-        /// Far guns are not drawn and only near ones cast shadows. Measured from where the bones put
-        /// the bag: a skinned renderer's own transform can be anywhere.
-        /// </summary>
+        // Measured from the bones: a skinned renderer's own transform can be anywhere.
         private void UpdateDistance()
         {
             bool far = false, shadowless = false;
@@ -469,7 +429,6 @@ namespace BackpackGunSlot.GunOnPack
             if (shadowless != _shadowsOff) SetShadows(!shadowless);
         }
 
-        /// <summary>Hidden with the bag (culled, first person, still dropping) or beyond the draw distance.</summary>
         private bool ShouldHide() => _tooFar || HideGun || !_packRenderer.gameObject.activeInHierarchy ||
                                      !_packRenderer.enabled || _packRenderer.forceRenderingOff;
 
@@ -507,11 +466,7 @@ namespace BackpackGunSlot.GunOnPack
             ReleaseModel(returnToPool: true);
         }
 
-        /// <summary>
-        /// Puts the model back as the pool gave it: renderers, shadows and scripts. Done even when
-        /// something else has taken the model, or its next user (a bot's hands) would get a gun with
-        /// its animator off.
-        /// </summary>
+        // Also when something else took the model, or its next user gets a gun with its animator off.
         private void ReleaseModel(bool returnToPool)
         {
             for (int i = 0; i < _renderers.Length; i++)

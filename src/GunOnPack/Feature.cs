@@ -6,10 +6,7 @@ namespace BackpackGunSlot.GunOnPack
 {
     public enum PackSide { Right, Left }
 
-    /// <summary>
-    /// Draws the gun in a backpack's gun slot on the pack itself, on players, bots and packs lying
-    /// in the world. Started, ticked and stopped by <see cref="Plugin"/>.
-    /// </summary>
+    // Draws the gun on its pack for players, bots and loose packs.
     internal static class Feature
     {
         private const string Section = "Gun on pack";
@@ -48,7 +45,6 @@ namespace BackpackGunSlot.GunOnPack
             Application.onBeforeRender += Render;
         }
 
-        /// <summary>Called from the plugin's LateUpdate.</summary>
         internal static void Tick() => Manager?.Tick();
 
         private static void Render() => Manager?.Render();
@@ -67,7 +63,6 @@ namespace BackpackGunSlot.GunOnPack
         private static ConfigDescription Describe(string text, int order, AcceptableValueBase range = null) =>
             new ConfigDescription(text, range, new ConfigurationManagerAttributes { Order = order });
 
-        /// <summary>Display hints read by name by the F12 settings menu.</summary>
         private sealed class ConfigurationManagerAttributes
         {
             public int? Order;

@@ -8,10 +8,7 @@ using UnityEngine;
 
 namespace BackpackGunSlot.GunOnPack
 {
-    /// <summary>
-    /// Tracks every body and every dropped pack that could carry a gun, and drives their mounts:
-    /// polled a few times a second for what to show, posed every frame just before rendering.
-    /// </summary>
+    // Polled a few times a second for what to show, posed every frame just before rendering.
     internal sealed class MountManager
     {
         private const float PollEvery = 0.15f;
@@ -43,7 +40,6 @@ namespace BackpackGunSlot.GunOnPack
             foreach (var mount in _mounts) mount.PlacementDirty = true;
         }
 
-        /// <summary>LateUpdate: what to show. Allowed to be a frame behind.</summary>
         internal void Tick()
         {
             if (_mounts.Count == 0) return;
@@ -72,7 +68,7 @@ namespace BackpackGunSlot.GunOnPack
             }
         }
 
-        /// <summary>Application.onBeforeRender: after every LateUpdate, so the bones have their final pose.</summary>
+        // After every LateUpdate, so the bones have their final pose.
         internal void Render()
         {
             for (int i = _mounts.Count - 1; i >= 0; i--)
@@ -108,7 +104,6 @@ namespace BackpackGunSlot.GunOnPack
             foreach (var mount in _mounts) if (mount.HasGun) Plugin.Log.LogInfo("  " + mount.Describe());
         }
 
-        /// <summary>Where the player is looking from, for the draw and shadow distances.</summary>
         private static Vector3? Eye()
         {
             var camera = CameraManager.Exist ? CameraManager.Instance.Camera : null;

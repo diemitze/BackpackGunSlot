@@ -7,12 +7,7 @@ using UnityEngine;
 
 namespace BackpackGunSlot.GunOnPack
 {
-    /// <summary>
-    /// A gun on a pack only has to be drawn, but its model's scripts keep working: lasers raycast and
-    /// light up every frame, sights register with the player's own optics (OpticSight.OnEnable clears
-    /// the reticle of whatever scope the player is using), animators run. These are switched off
-    /// while the gun hangs on a pack and switched back on before the model returns to the pool.
-    /// </summary>
+    // Off while mounted (OpticSight.OnEnable clears the player's reticle). Restored before pooling.
     internal static class QuietScripts
     {
         private const BindingFlags Declared =
@@ -21,7 +16,6 @@ namespace BackpackGunSlot.GunOnPack
         private static readonly string[] PerFrame = { "Update", "LateUpdate", "FixedUpdate", "OnWillRenderObject", "OnRenderObject" };
         private static readonly Dictionary<Type, bool> Known = new Dictionary<Type, bool>();
 
-        /// <summary>Switches off the model's quietable scripts and lists them in <paramref name="quieted"/>.</summary>
         internal static void Quiet(GameObject model, List<Behaviour> quieted)
         {
             quieted.Clear();

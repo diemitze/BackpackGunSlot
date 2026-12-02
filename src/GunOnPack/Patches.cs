@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace BackpackGunSlot.GunOnPack
 {
-    // Every body (players, bots, menu previews) and every dropped pack is tracked from creation to disposal.
+    // Tracks every body (players, bots, menu previews) and dropped pack from creation to disposal.
 
     [HarmonyPatch(typeof(PlayerBody), nameof(PlayerBody.Init), new[] {
         typeof(BodyCustomization), typeof(InventoryEquipment), typeof(BindableState<Item>), typeof(int),

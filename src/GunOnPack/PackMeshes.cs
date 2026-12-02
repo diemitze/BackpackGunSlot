@@ -5,16 +5,13 @@ using UnityEngine.Rendering;
 
 namespace BackpackGunSlot.GunOnPack
 {
-    /// <summary>
-    /// Everything about a pack mesh that is the same for every bag made from it. Every bot wearing
-    /// the same pack shares one, so the vertex work is done once per pack model, not once per bot.
-    /// </summary>
+    // Per-pack-model data shared by every bag made from it, so vertex work is done once.
     internal sealed class MeshData
     {
         internal Vector3[] Vertices;     // mesh space
         internal BoneWeight[] Weights;   // worn packs only
         internal Matrix4x4[] Bindposes;  // worn packs only
-        /// <summary>Set by the first mount to measure this mesh (only for pose-free results).</summary>
+        // Set by the first mount to measure this mesh (pose-free results only).
         internal bool Measured;
         internal PackFrame Frame;
         internal Box Box;
@@ -22,13 +19,9 @@ namespace BackpackGunSlot.GunOnPack
         internal float Lean;
     }
 
-    /// <summary>
-    /// Pack mesh data, cached per mesh. Meshes without a CPU copy (isReadable false, common for
-    /// modded packs) are read back from the graphics card asynchronously, once each.
-    /// </summary>
+    // Per-mesh cache. Unreadable meshes (common for modded packs) are read back from the GPU once.
     internal static class PackMeshes
     {
-        /// <summary>A mesh being read back from the graphics card, without stalling the frame.</summary>
         private sealed class Readback
         {
             internal readonly Dictionary<int, byte[]> Streams = new Dictionary<int, byte[]>();
@@ -48,10 +41,7 @@ namespace BackpackGunSlot.GunOnPack
             Unusable.Clear();
         }
 
-        /// <summary>
-        /// The mesh's data once it is there. False while it is still being read
-        /// (<paramref name="waiting"/>) or when it cannot be read at all.
-        /// </summary>
+        // False while a GPU readback is pending, or if the mesh cannot be read at all.
         internal static bool TryGet(Mesh mesh, int boneCount, out MeshData data, out bool waiting)
         {
             data = null;
