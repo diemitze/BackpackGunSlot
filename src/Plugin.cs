@@ -19,6 +19,7 @@ namespace BackpackGunSlot
         internal static ConfigEntry<string> SlotName;
         internal static ConfigEntry<string> Caption;
         internal static ConfigEntry<bool> DebugLogging;
+        internal static ConfigEntry<LootSlotPlacement> LootSlot;
         private Harmony _harmony;
 
         private void Awake()
@@ -35,16 +36,24 @@ namespace BackpackGunSlot
             Caption = Config.Bind("General", "Slot caption", "ON PACK",
                 "Text shown above the backpack gun slot.");
 
+            LootSlot = Config.Bind("General", "Dropped pack slot", LootSlotPlacement.Below,
+                "Where the ON PACK slot sits next to a pack lying on the ground: below its grids, or upright to their right. " +
+                "Applies the next time the pack is opened.");
+
             DebugLogging = Config.Bind("General", "Debug logging", false,
                 "Write extra details about the slot to the log.");
 
             _harmony = new Harmony(PluginGuid);
             _harmony.PatchAll(typeof(Plugin).Assembly);
+            GunOnPack.Feature.Start(Config);
             Log.LogInfo($"{PluginName} {PluginVersion} loaded");
         }
 
+        private void LateUpdate() => GunOnPack.Feature.Tick();
+
         private void OnDestroy()
         {
+            GunOnPack.Feature.Stop();
             foreach (var binding in UnityEngine.Resources.FindObjectsOfTypeAll<BackpackSlotBinding>())
                 binding.Shutdown();
             _harmony?.UnpatchSelf();

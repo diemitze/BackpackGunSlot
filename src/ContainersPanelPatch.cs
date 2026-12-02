@@ -47,8 +47,8 @@ namespace BackpackGunSlot
     internal sealed class BackpackSlotBinding : MonoBehaviour
     {
         private const string InjectedName = "BackpackGunSlot_ONPACK";
-        private const float SlotGap = 8;
-        private const float SmgLength = .7f;
+        internal const float SlotGap = 8;
+        internal const float SmgLength = .7f;
         private static readonly object BackpackKey = EquipmentSlot.Backpack;
         private static readonly FieldInfo SlotViewsField =
             AccessTools.Field(typeof(ContainersPanel), "_slotViews");
@@ -144,7 +144,8 @@ namespace BackpackGunSlot
             var map = SlotViewsField?.GetValue(_panel) as IDictionary;
             var backpackView = map?[BackpackKey] as SlotView;
             if (backpackView == null || !backpackView.gameObject.activeInHierarchy ||
-                !_controller.IsAllowedToSeeSlot(backpackSlot, EquipmentSlot.Backpack)) slot = null;
+                !_controller.IsAllowedToSeeSlot(backpackSlot, EquipmentSlot.Backpack) ||
+                !BackpackWeaponSlot.IsOpened(pack, _controller)) slot = null;
 
             if (slot == null)
             {
@@ -322,7 +323,7 @@ namespace BackpackGunSlot
                 _rowLayout.minHeight = needed;
         }
 
-        private static void ConfigurePortraitBackground(SlotView view, Vector2 size)
+        internal static void ConfigurePortraitBackground(SlotView view, Vector2 size)
         {
             if (view.SlotBackImage == null) return;
             var image = view.SlotBackImage;

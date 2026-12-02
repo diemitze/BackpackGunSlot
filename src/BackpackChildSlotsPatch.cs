@@ -12,6 +12,14 @@ namespace BackpackGunSlot
     {
         internal static bool Matches(Slot slot) => slot != null &&
             slot.Name == Plugin.SlotName.Value?.Trim();
+
+        // Same rule as vanilla's SearchableView: a pack's contents show once whoever is looking
+        // has opened it. The gun is never searched for itself (slots are not searchable), so once
+        // the pack is open it is there straight away, ahead of the grid's unknown items.
+        internal static bool IsOpened(Item pack, ItemController viewer) =>
+            pack is not SearchableItem searchable ||
+            viewer?.SearchController is not EFT.IPlayerSearchController search ||
+            search.IsSearched(searchable);
     }
 
     [HarmonyPatch(typeof(SearchableSlotView), nameof(SearchableSlotView.CreateSlots))]
