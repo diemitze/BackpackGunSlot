@@ -55,13 +55,18 @@ public class Tuner(
     // Weapons outside every mapped node (modded categories), found at load.
     private string[] _otherWeapons = [];
 
-    private readonly ConfigModel _config =
-        jsonUtil.DeserializeFromFile<ConfigModel>(
-            System.IO.Path.Join(
-                modHelper.GetAbsolutePathToModFolder(Assembly.GetExecutingAssembly()),
-                "config",
-                "config.json")
-        ) ?? new();
+    private readonly ConfigModel _config = LoadConfig(jsonUtil, modHelper);
+
+    private static ConfigModel LoadConfig(JsonUtil jsonUtil, ModHelper modHelper)
+    {
+        var path = System.IO.Path.Join(
+            modHelper.GetAbsolutePathToModFolder(Assembly.GetExecutingAssembly()), "config", "config.json");
+        var config = System.IO.File.Exists(path) ? jsonUtil.DeserializeFromFile<ConfigModel>(path) : null;
+        config ??= new();
+        // tpl ids are lowercase, so a pasted uppercase override would never match
+        config.Overrides = new Dictionary<string, string>(config.Overrides ?? new(), StringComparer.OrdinalIgnoreCase);
+        return config;
+    }
 
     public Task OnLoadAsync(CancellationToken cancellationToken)
     {

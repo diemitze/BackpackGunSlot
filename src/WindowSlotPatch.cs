@@ -60,7 +60,12 @@ namespace BackpackGunSlot
             var gun = BackpackSlotIcon.Of(slot);
             var weaponTemplate = FindWeaponTemplate(gun == GunClass.Pistol);
             // A slot that was never laid out has no size to copy.
-            if (weaponTemplate != null && ((RectTransform)weaponTemplate.transform).rect.width < 10f) weaponTemplate = null;
+            if (weaponTemplate != null && ((RectTransform)weaponTemplate.transform).rect.width < 10f)
+            {
+                // Re-pick next time, a different tab may have been laid out by then.
+                _weaponTemplate = _holsterTemplate = null;
+                weaponTemplate = null;
+            }
             var template = weaponTemplate ?? FindSpecTemplate();
             if (template == null) return;
             bool right = inLootPanel && Plugin.LootSlot.Value == LootSlotPlacement.Right;
@@ -113,11 +118,19 @@ namespace BackpackGunSlot
                     sync.Release();
                     UnityEngine.Object.Destroy(sync);
                 }
-                if (view != null) view.Close();
-                if (holder == null) return;
-                holder.gameObject.SetActive(false);
-                holder.SetParent(null, false);
-                UnityEngine.Object.Destroy(holder.gameObject);
+                try
+                {
+                    if (view != null) view.Close();
+                }
+                finally
+                {
+                    if (holder != null)
+                    {
+                        holder.gameObject.SetActive(false);
+                        holder.SetParent(null, false);
+                        UnityEngine.Object.Destroy(holder.gameObject);
+                    }
+                }
             });
             if (Plugin.DebugLogging.Value)
                 Plugin.Log.LogDebug($"{name} slot on {pack.TemplateId}, stacked={stacked}, right={right}, upright={upright}");
@@ -151,6 +164,7 @@ namespace BackpackGunSlot
             var ghost = BackpackSlotIcon.For(gun) ?? template.SlotBackImage?.sprite;
             if (view.SlotBackImage != null && ghost != null) view.SetSlotBackImage(ghost);
             if (upright) BackpackSlotBinding.ConfigurePortraitBackground(view, size);
+            else if (view.SlotBackImage != null) FitLandscapeBackground(view.SlotBackImage);
             foreach (var canvas in view.GetComponentsInChildren<Canvas>(true))
                 canvas.overrideSorting = false;
             foreach (var graphic in view.GetComponentsInChildren<MaskableGraphic>(true))
@@ -159,6 +173,19 @@ namespace BackpackGunSlot
                 graphic.RecalculateMasking();
                 graphic.RecalculateClipping();
             }
+        }
+
+        // The shotgun outline is wider than the cloned slot, so scale it down inside it.
+        private static void FitLandscapeBackground(Image image)
+        {
+            var rect = image.rectTransform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.pivot = new Vector2(.5f, .5f);
+            rect.offsetMin = new Vector2(6, 6);
+            rect.offsetMax = new Vector2(-6, -28);
+            rect.localRotation = Quaternion.identity;
+            image.preserveAspect = true;
         }
 
         private static SlotView FindWeaponTemplate(bool pistol)
