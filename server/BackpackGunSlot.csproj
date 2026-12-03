@@ -6,7 +6,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <RootNamespace>BackpackGunSlot</RootNamespace>
     <AssemblyName>BackpackGunSlot</AssemblyName>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Authors>20fpsguy</Authors>
     <Nullable>enable</Nullable>
     <!-- Untested mod: deploy to the test install, never the play install. -->

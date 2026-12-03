@@ -32,6 +32,8 @@ namespace BackpackGunSlot.GunOnPack
 
         private GameObject _model, _pivot;
         private WeaponPrefab _weapon;
+        // Pooled guns keep whatever layer we gave them, so the next user (weapon modding screen) must get them back.
+        private KeyValuePair<Transform, int>[] _layers;
         private Renderer[] _renderers = Array.Empty<Renderer>();
         // Stay off when shown, or they flash white (muzzle flashes, light beams).
         private bool[] _offByModel = Array.Empty<bool>();
@@ -340,6 +342,12 @@ namespace BackpackGunSlot.GunOnPack
                 Placement.ToPivot(Placement.GunToPack(Vector3.forward)),
                 Placement.ToPivot(Placement.GunToPack(Vector3.up))) * toGun;
             modelTransform.localPosition = Placement.ToPivot(origin - pivot);
+            if (_layers == null)
+            {
+                var all = _model.GetComponentsInChildren<Transform>(true);
+                _layers = new KeyValuePair<Transform, int>[all.Length];
+                for (int i = 0; i < all.Length; i++) _layers[i] = new KeyValuePair<Transform, int>(all[i], all[i].gameObject.layer);
+            }
             TransformTools.SetLayersRecursively(_model, _packRenderer.gameObject.layer, "Shells");
 
             _placed = true;
@@ -487,8 +495,15 @@ namespace BackpackGunSlot.GunOnPack
                 _model.transform.SetParent(null, false);
                 _model.transform.localScale = Vector3.one;
                 _model.SetActive(true);
+                if (_layers != null)
+                    foreach (var pair in _layers)
+                        if (pair.Key != null) pair.Key.gameObject.layer = pair.Value;
+                var poolObject = _model.GetComponent<AssetPoolObject>();
                 AssetPoolObject.ReturnToPool(_model);
+                // A pool that is already being torn down (raid end) leaves the gun active in the scene.
+                if (_model != null && poolObject != null && !poolObject.IsInPool) UnityEngine.Object.Destroy(_model);
             }
+            _layers = null;
             _model = null;
             _weapon = null;
             _placed = false;

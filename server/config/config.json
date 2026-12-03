@@ -7,7 +7,7 @@
     { "maxCells": 18, "categories": ["Pistol", "SMG"] },
     { "maxCells": 24, "categories": ["Pistol", "SMG", "Shotgun"] },
     { "maxCells": 35, "categories": ["Pistol", "SMG", "Shotgun", "AssaultRifle", "AssaultCarbine", "MarksmanRifle"] },
-    { "maxCells": 9999, "categories": ["Pistol", "SMG", "Shotgun", "AssaultRifle", "AssaultCarbine", "MarksmanRifle", "SniperRifle", "MachineGun", "GrenadeLauncher", "RocketLauncher", "Other"] }
+    { "maxCells": 9999, "categories": ["Pistol", "SMG", "Shotgun", "AssaultRifle", "AssaultCarbine", "MarksmanRifle", "SniperRifle", "MachineGun", "GrenadeLauncher", "RocketLauncher", "WeaponCase", "Other"] }
   ],
   "overrides": {}
 }

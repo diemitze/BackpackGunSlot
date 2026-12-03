@@ -11,7 +11,7 @@ namespace BackpackGunSlot
     {
         public const string PluginGuid = "com.20fpsguy.backpackgunslot";
         public const string PluginName = "BackpackGunSlot";
-        public const string PluginVersion = "1.1.2";
+        public const string PluginVersion = "1.3.0";
 
         internal static ManualLogSource Log;
 

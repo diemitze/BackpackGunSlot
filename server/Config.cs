@@ -22,7 +22,7 @@ public record ConfigModel
         new() { MaxCells = 18, Categories = new() { "Pistol", "SMG" } },
         new() { MaxCells = 24, Categories = new() { "Pistol", "SMG", "Shotgun" } },
         new() { MaxCells = 35, Categories = new() { "Pistol", "SMG", "Shotgun", "AssaultRifle", "AssaultCarbine", "MarksmanRifle" } },
-        new() { MaxCells = 9999, Categories = new() { "Pistol", "SMG", "Shotgun", "AssaultRifle", "AssaultCarbine", "MarksmanRifle", "SniperRifle", "MachineGun", "GrenadeLauncher", "RocketLauncher", "Other" } },
+        new() { MaxCells = 9999, Categories = new() { "Pistol", "SMG", "Shotgun", "AssaultRifle", "AssaultCarbine", "MarksmanRifle", "SniperRifle", "MachineGun", "GrenadeLauncher", "RocketLauncher", "WeaponCase", "Other" } },
     };
 
     // Pin tpls to a tier, or "none" to skip them.

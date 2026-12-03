@@ -24,6 +24,7 @@ namespace BackpackGunSlot
             ("5447bee84bdc2dc3278b4569", "special weapons"),
             ("617f1ef5e8b54b0998387733", "revolvers"),
             ("67446d4f04141c10630604e7", "rocket launchers"),
+            ("59fb023c86f7746d0d4b423c", "weapon cases"),
         };
 
         private Slot _slot;

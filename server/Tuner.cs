@@ -50,6 +50,7 @@ public class Tuner(
         ["SpecialWeapon"] = ["5447bee84bdc2dc3278b4569"],
         ["Revolver"] = ["617f1ef5e8b54b0998387733"],
         ["RocketLauncher"] = ["67446d4f04141c10630604e7"],
+        ["WeaponCase"] = ["59fb023c86f7746d0d4b423c", "5b6d9ce188a4501afc1b2b25"], // airdrop Weapon case + THICC
     };
 
     // Weapons outside every mapped node (modded categories), found at load.
