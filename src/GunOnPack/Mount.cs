@@ -401,7 +401,15 @@ namespace BackpackGunSlot.GunOnPack
             if (!_placed || _hidden || _pivot == null || _packRenderer == null) return;
             // Unseen last frame, not even a shadow: skip it, it catches up when visible.
             if (_posed && !_packRenderer.isVisible && (_mainRenderer == null || !_mainRenderer.isVisible)) return;
-            if (!Pose(_top, out Matrix4x4 pose)) return;
+            if (!Pose(_top, out Matrix4x4 pose))
+            {
+                // Bones gone mid-frame (model swap): don't leave the gun frozen in the air, re-place it.
+                State("lost the pack pose, re-placing");
+                _pivot.SetActive(false);
+                _placed = false;
+                NextPoll = 0f;
+                return;
+            }
             _posed = true;
 
             Vector3 position = pose.MultiplyPoint3x4(_restTop);
