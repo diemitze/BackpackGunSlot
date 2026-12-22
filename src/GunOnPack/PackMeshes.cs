@@ -157,6 +157,8 @@ namespace BackpackGunSlot.GunOnPack
                     finally
                     {
                         buffer.Dispose();
+                        // BepInEx walks every live wrapper when assets unload, a kept one crashes the game
+                        buffer = null;
                         read.Pending--;
                     }
                 };
