@@ -11,6 +11,7 @@ using UnityEngine.EventSystems;
 namespace BackpackGunSlot
 {
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
+    [BepInDependency("com.fika.headless", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInProcess("EscapeFromTarkov.exe")]
     public sealed class Plugin : BasePlugin
     {

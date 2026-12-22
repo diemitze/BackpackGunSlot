@@ -27,8 +27,12 @@ namespace BackpackGunSlot.GunOnPack
 
         internal static void Start(ConfigFile config)
         {
-            // A headless host has no graphics device, and reading a mesh back from it takes the process down
-            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+            // Reading a mesh back on a headless host takes the process down, and it still reports a D3D11 device there
+            if (HarmonyLib.AccessTools.TypeByName("Fika.Headless.FikaHeadlessPlugin") != null)
+            {
+                Plugin.Log.LogInfo("Headless host, gun on pack is off");
+                return;
+            }
 
             Enabled = config.Bind(Section, "Show on pack", true,
                 Describe("Draw the gun in a backpack's gun slot on the pack itself.", order: 5));
