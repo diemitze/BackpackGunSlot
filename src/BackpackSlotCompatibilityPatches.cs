@@ -1,90 +1,65 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using System.Reflection.Emit;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
-using UnityEngine;
 
 namespace BackpackGunSlot
 {
-    [HarmonyPatch(typeof(EquipItemWindow), nameof(EquipItemWindow.Show),
-        typeof(Slot), typeof(InventoryController), typeof(IEftSession), typeof(SkillManager), typeof(Vector3))]
+    // The window parses the slot id as an EquipmentSlot, so lend it a parsable one for the call.
+    // The enum only drives window layout and dog tags. The real Slot keeps the pack's filters.
+    [HarmonyPatch(typeof(EquipItemWindow), nameof(EquipItemWindow.Show))]
     internal static class BackpackEquipWindowPatch
     {
-        // The enum only drives window layout and dog tags. The real Slot keeps the pack's filters.
-        internal static bool TryParseSlot(string id, out EquipmentSlot equipmentSlot)
+        [HarmonyPrefix]
+        private static void Prefix(Slot __0, out string __state)
         {
-            if (string.Equals(id, Plugin.SlotName.Value?.Trim(), StringComparison.Ordinal))
-            {
-                equipmentSlot = EquipmentSlot.FirstPrimaryWeapon;
-                return true;
-            }
-            return Enum.TryParse(id, out equipmentSlot);
+            __state = null;
+            // Matches also caches Slot.Name from the real id before it is swapped.
+            if (!BackpackWeaponSlot.Matches(__0)) return;
+            __state = __0.ID;
+            __0._ID_k__BackingField = nameof(EquipmentSlot.FirstPrimaryWeapon);
         }
 
-        [HarmonyTranspiler]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        [HarmonyFinalizer]
+        private static void Finalizer(Slot __0, string __state)
         {
-            var parse = typeof(Enum).GetMethods().Single(m => m.Name == nameof(Enum.TryParse) &&
-                m.IsGenericMethodDefinition && m.GetParameters().Length == 2 &&
-                m.GetParameters()[0].ParameterType == typeof(string)).MakeGenericMethod(typeof(EquipmentSlot));
-            var replacement = AccessTools.Method(typeof(BackpackEquipWindowPatch), nameof(TryParseSlot));
-            int replaced = 0;
-            foreach (var instruction in instructions)
-            {
-                if (instruction.Calls(parse))
-                {
-                    instruction.opcode = OpCodes.Call;
-                    instruction.operand = replacement;
-                    replaced++;
-                }
-                yield return instruction;
-            }
-            if (replaced != 1)
-                throw new InvalidOperationException("Backpack equip window: expected one EquipmentSlot parser.");
+            if (__state != null) __0._ID_k__BackingField = __state;
         }
     }
 
+    // Keeps the gun off the pack's own model. AttachMods is async but takes its container list
+    // before the first await, so the filtered list only has to be handed out until it returns.
     [HarmonyPatch(typeof(ObjectsFactory), nameof(ObjectsFactory.AttachMods))]
     internal static class BackpackAttachmentContainersPatch
     {
+        internal static IntPtr Attaching;
+
         [HarmonyPrefix]
-        private static void Prefix(ref ContainerCollection __0)
+        private static void Prefix(ContainerCollection __0)
         {
-            __0 = FilterForRendering(__0);
+            var slots = __0?.TryCast<CompoundItem>()?.Slots;
+            Attaching = slots != null && slots.Any(BackpackWeaponSlot.Matches) ? __0.Pointer : IntPtr.Zero;
         }
 
-        internal static ContainerCollection FilterForRendering(ContainerCollection collection)
+        [HarmonyFinalizer]
+        private static void Finalizer() => Attaching = IntPtr.Zero;
+    }
+
+    [HarmonyPatch(typeof(CompoundItem), nameof(CompoundItem.Containers), MethodType.Getter)]
+    internal static class BackpackContainersPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(CompoundItem __instance,
+            ref Il2CppSystem.Collections.Generic.IEnumerable<IContainer> __result)
         {
-            if (collection == null) return null;
-            var containers = collection.Containers.ToArray();
-            if (!containers.Any(c => c is Slot slot && BackpackWeaponSlot.Matches(slot)))
-                return collection;
-            // Not async MoveNext: detouring the struct state machine on Mono breaks task completion.
-            return new AttachmentCollection(collection, containers
-                .Where(c => c is not Slot slot || !BackpackWeaponSlot.Matches(slot)).ToArray());
-        }
-
-        private sealed class AttachmentCollection : ContainerCollection
-        {
-            private readonly ContainerCollection _original;
-            private readonly IContainer[] _containers;
-
-            internal AttachmentCollection(ContainerCollection original, IContainer[] containers)
-                : base(original.Id, original.Template)
-            {
-                _original = original;
-                _containers = containers;
-            }
-
-            public override IEnumerable<IContainer> Containers => _containers;
-            public override IContainer GetContainer(string id) => _original.GetContainer(id);
-            public override bool TryFindItem(string id, out Item item) => _original.TryFindItem(id, out item);
-            public override bool TryFindItem(Func<Item, bool> filter, out Item item) => _original.TryFindItem(filter, out item);
+            if (__instance.Pointer != BackpackAttachmentContainersPatch.Attaching) return;
+            var kept = new Il2CppSystem.Collections.Generic.List<IContainer>();
+            foreach (var slot in __instance.Slots)
+                if (!BackpackWeaponSlot.Matches(slot)) kept.Add(slot.Cast<IContainer>());
+            foreach (var grid in __instance.Grids) kept.Add(grid.Cast<IContainer>());
+            __result = kept.Cast<Il2CppSystem.Collections.Generic.IEnumerable<IContainer>>();
         }
     }
 }

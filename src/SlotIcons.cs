@@ -30,8 +30,11 @@ namespace BackpackGunSlot
                 name = resource,
                 wrapMode = TextureWrapMode.Clamp
             };
-            texture.LoadImage(memory.ToArray(), true);
-            return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(.5f, .5f));
+            ImageConversion.LoadImage(texture, (Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<byte>)memory.ToArray(), true);
+            var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(.5f, .5f));
+            // A C# static does not keep an asset alive through UnloadUnusedAssets.
+            texture.hideFlags = sprite.hideFlags = HideFlags.HideAndDontSave;
+            return sprite;
         }
 
         internal static void Clear()

@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -11,6 +15,7 @@ namespace BackpackGunSlot.GunOnPack
         internal Vector3[] Vertices;     // mesh space
         internal BoneWeight[] Weights;   // worn packs only
         internal Matrix4x4[] Bindposes;  // worn packs only
+        internal Mesh Mesh;
         // Set by the first mount to measure this mesh (pose-free results only).
         internal bool Measured;
         internal PackFrame Frame;
@@ -30,9 +35,10 @@ namespace BackpackGunSlot.GunOnPack
             internal string Why;
         }
 
-        private static readonly Dictionary<Mesh, MeshData> Ready = new Dictionary<Mesh, MeshData>();
-        private static readonly Dictionary<Mesh, Readback> Reading = new Dictionary<Mesh, Readback>();
-        private static readonly HashSet<Mesh> Unusable = new HashSet<Mesh>();
+        // Keyed by native pointer, wrappers don't hash by identity.
+        private static readonly Dictionary<IntPtr, MeshData> Ready = new Dictionary<IntPtr, MeshData>();
+        private static readonly Dictionary<IntPtr, Readback> Reading = new Dictionary<IntPtr, Readback>();
+        private static readonly Dictionary<IntPtr, Mesh> Unusable = new Dictionary<IntPtr, Mesh>();
 
         internal static void Clear()
         {
@@ -46,32 +52,32 @@ namespace BackpackGunSlot.GunOnPack
         {
             data = null;
             waiting = false;
-            if (mesh == null || mesh.vertexCount == 0 || Unusable.Contains(mesh)) return false;
-            if (Ready.TryGetValue(mesh, out data)) return true;
+            if (mesh == null || mesh.vertexCount == 0 || Unusable.ContainsKey(mesh.Pointer)) return false;
+            if (Ready.TryGetValue(mesh.Pointer, out data)) return true;
             bool skinned = boneCount > 0;
             try
             {
                 if (mesh.isReadable)
                 {
-                    data = new MeshData { Vertices = mesh.vertices };
+                    data = new MeshData { Vertices = mesh.vertices.ToArray() };
                     if (skinned)
                     {
-                        data.Weights = mesh.boneWeights;
-                        data.Bindposes = mesh.bindposes;
+                        data.Weights = mesh.boneWeights.ToArray();
+                        data.Bindposes = mesh.bindposes.ToArray();
                         if (data.Weights.Length != data.Vertices.Length) throw new InvalidOperationException("bone weights do not match vertices");
                     }
                     Keep(mesh, data);
                     return true;
                 }
                 // No CPU copy (common for modded packs): read it back from the graphics card.
-                if (!Reading.TryGetValue(mesh, out var read))
+                if (!Reading.TryGetValue(mesh.Pointer, out var read))
                 {
                     read = Start(mesh, skinned);
-                    Reading[mesh] = read;
+                    Reading[mesh.Pointer] = read;
                 }
                 if (read.Failed) throw new InvalidOperationException(read.Why ?? "readback failed");
                 if (read.Pending > 0) { waiting = true; return false; }
-                Reading.Remove(mesh);
+                Reading.Remove(mesh.Pointer);
                 data = Decode(mesh, read, boneCount);
                 Keep(mesh, data);
                 if (Feature.Debugging)
@@ -80,8 +86,8 @@ namespace BackpackGunSlot.GunOnPack
             }
             catch (Exception e)
             {
-                Reading.Remove(mesh);
-                Unusable.Add(mesh);
+                Reading.Remove(mesh.Pointer);
+                Unusable[mesh.Pointer] = mesh;
                 Plugin.Log.LogWarning($"Could not read pack mesh {mesh.name}, using its bounds: {e.Message}");
                 data = null;
                 return false;
@@ -93,12 +99,11 @@ namespace BackpackGunSlot.GunOnPack
             // Pack meshes unload with their bundles between raids: drop entries for destroyed ones.
             if (Ready.Count >= 32)
             {
-                var dead = new List<Mesh>();
-                foreach (var key in Ready.Keys) if (key == null) dead.Add(key);
-                foreach (var key in dead) Ready.Remove(key);
-                Unusable.RemoveWhere(m => m == null);
+                foreach (var key in Ready.Where(p => p.Value.Mesh == null).Select(p => p.Key).ToList()) Ready.Remove(key);
+                foreach (var key in Unusable.Where(p => p.Value == null).Select(p => p.Key).ToList()) Unusable.Remove(key);
             }
-            Ready[mesh] = data;
+            data.Mesh = mesh;
+            Ready[mesh.Pointer] = data;
         }
 
         private static int[] StreamsNeeded(Mesh mesh, bool skinned)
@@ -128,20 +133,25 @@ namespace BackpackGunSlot.GunOnPack
                     // Rare: a one-off stall instead.
                     using (buffer)
                     {
-                        var bytes = new byte[buffer.count * buffer.stride];
-                        buffer.GetData(bytes);
-                        read.Streams[stream] = bytes;
+                        var bytes = new Il2CppStructArray<byte>(buffer.count * buffer.stride);
+                        buffer.GetData(bytes.Cast<Il2CppSystem.Array>());
+                        read.Streams[stream] = bytes.ToArray();
                     }
                     continue;
                 }
                 read.Pending++;
                 int s = stream;
-                AsyncGPUReadback.Request(buffer, request =>
+                Action<AsyncGPUReadbackRequest> done = request =>
                 {
                     try
                     {
                         if (request.hasError) { read.Failed = true; read.Why = "the graphics card reported an error"; }
-                        else read.Streams[s] = request.GetData<byte>().ToArray();
+                        else
+                        {
+                            var bytes = new byte[request.layerDataSize];
+                            Marshal.Copy(request.GetDataRaw(0), bytes, 0, bytes.Length);
+                            read.Streams[s] = bytes;
+                        }
                     }
                     catch (Exception e) { read.Failed = true; read.Why = e.Message; }
                     finally
@@ -149,7 +159,9 @@ namespace BackpackGunSlot.GunOnPack
                         buffer.Dispose();
                         read.Pending--;
                     }
-                });
+                };
+                AsyncGPUReadback.Request(buffer,
+                    DelegateSupport.ConvertDelegate<Il2CppSystem.Action<AsyncGPUReadbackRequest>>(done));
             }
             return read;
         }
@@ -192,7 +204,7 @@ namespace BackpackGunSlot.GunOnPack
                 read.Streams[ix], mesh.GetVertexBufferStride(ix),
                 mesh.GetVertexAttributeOffset(VertexAttribute.BlendIndices), mesh.GetVertexAttributeFormat(VertexAttribute.BlendIndices),
                 mesh.GetVertexAttributeDimension(VertexAttribute.BlendIndices), n, boneCount);
-            data.Bindposes = mesh.bindposes;
+            data.Bindposes = mesh.bindposes.ToArray();
             return data;
         }
     }

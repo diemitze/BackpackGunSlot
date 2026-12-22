@@ -1,14 +1,16 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using EFT.InventoryLogic;
 using EFT.UI;
+using Il2CppInterop.Runtime.Attributes;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
 namespace BackpackGunSlot
 {
     // The ghost only shows the biggest class, so the tooltip lists them all.
-    internal sealed class BackpackSlotTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    internal sealed class BackpackSlotTooltip : MonoBehaviour
     {
         private static readonly (string Id, string Name)[] Classes =
         {
@@ -31,6 +33,9 @@ namespace BackpackGunSlot
         private string _text;
         private bool _shown;
 
+        public BackpackSlotTooltip(IntPtr pointer) : base(pointer) { }
+
+        [HideFromIl2Cpp]
         internal void Bind(Slot slot)
         {
             _slot = slot;
@@ -45,9 +50,11 @@ namespace BackpackGunSlot
         public void OnPointerEnter(PointerEventData eventData)
         {
             if (_text == null || _slot?.ContainedItem != null) return;
-            var tooltip = ItemUiContext.Instance?.Tooltip;
+            var context = ItemUiContext.Instance;
+            var tooltip = context != null ? context.Tooltip : null;
             if (tooltip == null) return;
-            tooltip.Show(_text, null, .5f);
+            // A null Il2Cpp Nullable throws on unboxing, empty ones are required.
+            tooltip.Show(_text, new Il2CppSystem.Nullable<Vector2>(), .5f, new Il2CppSystem.Nullable<float>(), false);
             _shown = true;
         }
 
@@ -55,11 +62,13 @@ namespace BackpackGunSlot
 
         private void OnDisable() => Hide();
 
+        [HideFromIl2Cpp]
         private void Hide()
         {
             if (!_shown) return;
             _shown = false;
-            var tooltip = ItemUiContext.Instance?.Tooltip;
+            var context = ItemUiContext.Instance;
+            var tooltip = context != null ? context.Tooltip : null;
             if (tooltip != null && tooltip.isActiveAndEnabled) tooltip.Close();
         }
     }

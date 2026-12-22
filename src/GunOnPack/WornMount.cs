@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using EFT;
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 
 namespace BackpackGunSlot.GunOnPack
@@ -33,11 +35,11 @@ namespace BackpackGunSlot.GunOnPack
             _yours = yours;
         }
 
-        internal override object Owner => _body;
+        internal override Il2CppObjectBase Owner => _body;
         internal override bool Alive => _body != null;
         protected override bool Wanted => true;
         protected override CompoundItem Pack =>
-            _body != null ? _body.Equipment?.GetSlot(EquipmentSlot.Backpack)?.ContainedItem as CompoundItem : null;
+            _body != null ? _body.Equipment?.GetSlot(EquipmentSlot.Backpack)?.ContainedItem?.TryCast<CompoundItem>() : null;
 
         // The game empties a model's bones when putting it away (Diz.Skinning.Skin): new root, stale bones.
         protected override bool Rebound => _skin != null && _skin.rootBone != _rootBone;
@@ -46,16 +48,20 @@ namespace BackpackGunSlot.GunOnPack
 
         protected override Renderer FindPackRenderer()
         {
-            if (!_body.SlotViews.TryGetByKey(EquipmentSlot.Backpack, out var view) || view?.Dresses == null) return null;
+            PlayerBody.SlotView view = null;
+            if (!_body.SlotViews.TryGetByKey(EquipmentSlot.Backpack, out view) || view?.Dresses == null) return null;
             SkinnedMeshRenderer best = null;
             foreach (var dress in view.Dresses)
             {
                 var renderers = dress != null ? dress.GetRenderers() : null;
                 if (renderers == null) continue;
-                foreach (var r in renderers)
-                    if (r is SkinnedMeshRenderer s && s != null && s.sharedMesh != null &&
+                foreach (var r in renderers.Each())
+                {
+                    var s = r != null ? r.TryCast<SkinnedMeshRenderer>() : null;
+                    if (s != null && s.sharedMesh != null &&
                         (best == null || s.sharedMesh.vertexCount > best.sharedMesh.vertexCount))
                         best = s;
+                }
             }
             return best;
         }
@@ -67,9 +73,9 @@ namespace BackpackGunSlot.GunOnPack
             points = null;
             waiting = false;
             Lean = 0f;
-            _skin = (SkinnedMeshRenderer)renderer;
+            _skin = renderer.Cast<SkinnedMeshRenderer>();
             _rootBone = _skin.rootBone;
-            _bones = _skin.bones;
+            _bones = _skin.bones?.ToArray();
             if (_bones == null || _bones.Length == 0) return false;
             foreach (var bone in _bones)
                 if (bone == null) return false;
@@ -206,7 +212,10 @@ namespace BackpackGunSlot.GunOnPack
             for (int i = 0; i < n; i++) distance[i] = float.MaxValue;
             for (int v = 0; v < _vertices.Length; v++)
             {
-                float d = (_vertices[v] - meshPoint).sqrMagnitude;
+                // By hand: interop vector operators cost a native call each.
+                var p = _vertices[v];
+                float dx = p.x - meshPoint.x, dy = p.y - meshPoint.y, dz = p.z - meshPoint.z;
+                float d = dx * dx + dy * dy + dz * dz;
                 if (d >= distance[n - 1]) continue;
                 int at = n - 1;
                 for (; at > 0 && distance[at - 1] > d; at--)
@@ -254,10 +263,19 @@ namespace BackpackGunSlot.GunOnPack
                 if (index >= _bones.Length || _bones[index] == null) return false;
                 var boneToWorld = _bones[index].localToWorldMatrix * _bindposes[index];
                 float w = skin.Weights[k];
-                for (int e = 0; e < 16; e++) m[e] += boneToWorld[e] * w;
+                Blend(ref m, boneToWorld, w);
             }
             meshToWorld = m;
             return true;
+        }
+
+        // Fields, not the indexer, which is a native call per element.
+        private static void Blend(ref Matrix4x4 m, in Matrix4x4 b, float w)
+        {
+            m.m00 += b.m00 * w; m.m01 += b.m01 * w; m.m02 += b.m02 * w; m.m03 += b.m03 * w;
+            m.m10 += b.m10 * w; m.m11 += b.m11 * w; m.m12 += b.m12 * w; m.m13 += b.m13 * w;
+            m.m20 += b.m20 * w; m.m21 += b.m21 * w; m.m22 += b.m22 * w; m.m23 += b.m23 * w;
+            m.m30 += b.m30 * w; m.m31 += b.m31 * w; m.m32 += b.m32 * w; m.m33 += b.m33 * w;
         }
     }
 }

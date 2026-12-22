@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using Comfort.Common;
 using Diz.Jobs;
 using EFT;
 using EFT.AssetsManager;
 using EFT.CameraControl;
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppSystem.Threading;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Tasks = Il2CppSystem.Threading.Tasks;
 
 namespace BackpackGunSlot.GunOnPack
 {
@@ -24,9 +28,13 @@ namespace BackpackGunSlot.GunOnPack
         internal float NextPoll;
 
         private Item _gun, _failedGun;
-        private Action _unsubscribe;
+        private Il2CppSystem.Action _unsubscribe;
+        private Tasks.Task _bundles;
+        private Tasks.Task<GameObject> _creating;
+        private string _building;
+        // Guns still being built for a mount that moved on, pooled when they arrive.
+        private static readonly List<Tasks.Task<GameObject>> Abandoned = new List<Tasks.Task<GameObject>>();
         private bool _changed, _loading;
-        private int _generation;
         private float _retryAt;
         private string _state = "new";
 
@@ -59,7 +67,7 @@ namespace BackpackGunSlot.GunOnPack
 
         protected string Source = "";
 
-        internal abstract object Owner { get; }
+        internal abstract Il2CppObjectBase Owner { get; }
         internal abstract bool Alive { get; }
         internal bool HasGun => _gun != null || _failedGun != null;
 
@@ -118,18 +126,18 @@ namespace BackpackGunSlot.GunOnPack
         internal void Poll()
         {
             var pack = Feature.Enabled.Value && Wanted ? Pack : null;
-            var gun = pack == null ? null : GunSlot(pack)?.ContainedItem as Weapon;
+            Item gun = pack == null ? null : GunSlot(pack)?.ContainedItem?.TryCast<Weapon>();
             if (_failedGun != null)
             {
-                if (gun == _failedGun) return;
+                if (Interop.Same(gun, _failedGun)) return;
                 _failedGun = null;
             }
-            if (gun != _gun)
+            if (!Interop.Same(gun, _gun))
             {
                 if (gun == null) State(pack == null ? "gone: no pack" : "gone: slot empty");
                 Clear();
                 _gun = gun;
-                if (gun != null) _unsubscribe = gun.ChildrenChanged.Subscribe(_ => _changed = true);
+                if (gun != null) _unsubscribe = gun.ChildrenChanged.Subscribe((Il2CppSystem.Action<Item>)(Action<Item>)(_ => _changed = true));
                 _changed = gun != null;
             }
             if (_gun == null) return;
@@ -138,7 +146,7 @@ namespace BackpackGunSlot.GunOnPack
             {
                 _changed = false;
                 // A bot topping up the magazine also changes children; rebuilding then gave an untextured model.
-                if (_model == null || Build(_gun) != _builtFrom) Load(_gun, ++_generation);
+                if (_model == null || Build(_gun) != _builtFrom) Load(_gun);
             }
             if (_model == null)
             {
@@ -172,9 +180,13 @@ namespace BackpackGunSlot.GunOnPack
             return FindPackRenderer() != _packRenderer || RendererMesh(_packRenderer) != _packMesh;
         }
 
-        private static Mesh RendererMesh(Renderer r) => r is SkinnedMeshRenderer s
-            ? s.sharedMesh
-            : r.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+        private static Mesh RendererMesh(Renderer r)
+        {
+            var skinned = r.TryCast<SkinnedMeshRenderer>();
+            if (skinned != null) return skinned.sharedMesh;
+            var filter = r.GetComponent<MeshFilter>();
+            return filter != null ? filter.sharedMesh : null;
+        }
 
         private bool Standing() => Pose(_top, out var m) && m.MultiplyVector(_frame.Up).normalized.y > 0.7f;
 
@@ -183,53 +195,99 @@ namespace BackpackGunSlot.GunOnPack
         private static string Build(Item gun)
         {
             var parts = new System.Text.StringBuilder();
-            foreach (var part in gun.GetAllItems((IContainer container) => !(container is StackSlot)))
-                parts.Append(part.Id).Append(';');
+            // Cartridges are the only things in stack slots, and they are leaves.
+            foreach (var part in gun.GetAllItems().Each())
+                if (part.CurrentAddress?.Container?.TryCast<StackSlot>() == null)
+                    parts.Append(part.Id).Append(';');
             return parts.ToString();
         }
 
-        private async void Load(Item gun, int generation)
+        // Polled rather than awaited: a continuation could resume off the main thread.
+        private void Load(Item gun)
         {
-            string build = Build(gun);
+            _building = Build(gun);
             _loading = true;
             State("loading");
-            GameObject model = null;
-            try
+            _bundles = EasyAssetsExtensions.WaitForAllBundlesJob(gun.GetAllBundleTokens(),
+                (Il2CppSystem.Action)(Action)(() => { }), CancellationToken.None, null);
+        }
+
+        private void PumpLoad()
+        {
+            if (!_loading) return;
+            if (_bundles != null)
             {
-                await EasyAssetsExtensions.WaitForAllBundlesJob(gun.GetAllBundleTokens(), delegate { }, CancellationToken.None);
-                if (generation == _generation && Singleton<ObjectsFactory>.Instantiated)
-                    model = await Singleton<ObjectsFactory>.Instance.CreateItemAsync(
-                        gun, ECameraType.Default, null, false, JobYieldPriority.General, CancellationToken.None);
-                if (model == null)
-                {
-                    if (generation == _generation)
-                    {
-                        State("the game returned no model, retrying");
-                        _changed = true;
-                        _retryAt = Time.unscaledTime + 1f;
-                    }
-                    return;
-                }
-                if (generation != _generation || !Alive)
-                {
-                    AssetPoolObject.ReturnToPool(model);
-                    return;
-                }
-                ReleaseModel(returnToPool: true);
-                Adopt(model);
-                _builtFrom = build;
-                State("loaded");
+                if (!_bundles.IsCompleted) return;
+                ThrowIfFailed(_bundles);
+                _bundles = null;
+                if (Singleton<ObjectsFactory>.Instantiated)
+                    _creating = Singleton<ObjectsFactory>.Instance.CreateItemAsync(
+                        _gun, ECameraType.Default, null, false, JobYieldPriority.General, CancellationToken.None);
+                if (_creating == null) NoModel();
+                return;
             }
-            catch (Exception e)
+            if (_creating == null || !_creating.IsCompleted) return;
+            var task = _creating;
+            _creating = null;
+            ThrowIfFailed(task);
+            var model = task.Result;
+            if (model == null)
             {
-                if (model != null && model != _model) AssetPoolObject.ReturnToPool(model);
-                if (generation == _generation) Fail(e);
-                else Plugin.Log.LogWarning($"Discarded load failed: {e.Message}");
+                NoModel();
+                return;
             }
-            finally
+            _loading = false;
+            if (!Alive)
             {
-                // A Clear during the load already reset the flag.
-                if (generation == _generation) _loading = false;
+                AssetPoolObject.ReturnToPool(model, true);
+                return;
+            }
+            ReleaseModel(returnToPool: true);
+            try { Adopt(model); }
+            catch
+            {
+                if (!Interop.Same(model, _model)) AssetPoolObject.ReturnToPool(model, true);
+                throw;
+            }
+            _builtFrom = _building;
+            State("loaded");
+        }
+
+        private static void ThrowIfFailed(Tasks.Task task)
+        {
+            if (task.IsFaulted || task.IsCanceled)
+                throw new InvalidOperationException("loading the gun failed: " + task.Exception?.ToString());
+        }
+
+        private void NoModel()
+        {
+            _loading = false;
+            State("the game returned no model, retrying");
+            _changed = true;
+            _retryAt = Time.unscaledTime + 1f;
+        }
+
+        private void Abandon()
+        {
+            if (_creating != null) Abandoned.Add(_creating);
+            _creating = null;
+            _bundles = null;
+            _loading = false;
+        }
+
+        internal static void DrainAbandoned()
+        {
+            for (int i = Abandoned.Count - 1; i >= 0; i--)
+            {
+                var task = Abandoned[i];
+                if (!task.IsCompleted) continue;
+                Abandoned.RemoveAt(i);
+                try
+                {
+                    if (!task.IsFaulted && !task.IsCanceled && task.Result != null)
+                        AssetPoolObject.ReturnToPool(task.Result, true);
+                }
+                catch (Exception e) { Plugin.Log.LogWarning($"Discarded load failed: {e.Message}"); }
             }
         }
 
@@ -260,12 +318,19 @@ namespace BackpackGunSlot.GunOnPack
 
             // Nothing should bump into a gun on someone's back.
             foreach (var part in model.GetComponentsInChildren<AssetPoolObject>(true))
-                foreach (var collider in part.Colliders)
+            {
+                var colliders = part.Colliders;
+                if (colliders == null) continue;
+                for (int i = 0; i < colliders.Count; i++)
+                {
+                    var collider = colliders[i];
                     if (collider != null && collider.enabled)
                     {
                         part.StoreCollider(collider);
                         collider.enabled = false;
                     }
+                }
+            }
 
             _pivot = new GameObject("PackGun");
             UnityEngine.Object.DontDestroyOnLoad(_pivot);
@@ -348,7 +413,8 @@ namespace BackpackGunSlot.GunOnPack
                 _layers = new KeyValuePair<Transform, int>[all.Length];
                 for (int i = 0; i < all.Length; i++) _layers[i] = new KeyValuePair<Transform, int>(all[i], all[i].gameObject.layer);
             }
-            TransformTools.SetLayersRecursively(_model, _packRenderer.gameObject.layer, "Shells");
+            TransformTools.SetLayersRecursively(_model, _packRenderer.gameObject.layer,
+                new Il2CppStringArray(new[] { "Shells" }));
 
             _placed = true;
             _posed = false;
@@ -385,6 +451,7 @@ namespace BackpackGunSlot.GunOnPack
 
         internal void Tick()
         {
+            PumpLoad();
             if (!_placed || _model == null || _pivot == null) return;
             if (_packRenderer == null)
             {
@@ -472,8 +539,7 @@ namespace BackpackGunSlot.GunOnPack
         internal void Clear()
         {
             _top = _bottom = null;
-            _generation++;
-            _loading = false;
+            Abandon();
             _changed = false;
             _unsubscribe?.Invoke();
             _unsubscribe = null;
@@ -507,7 +573,7 @@ namespace BackpackGunSlot.GunOnPack
                     foreach (var pair in _layers)
                         if (pair.Key != null) pair.Key.gameObject.layer = pair.Value;
                 var poolObject = _model.GetComponent<AssetPoolObject>();
-                AssetPoolObject.ReturnToPool(_model);
+                AssetPoolObject.ReturnToPool(_model, true);
                 // A pool that is already being torn down (raid end) leaves the gun active in the scene.
                 if (_model != null && poolObject != null && !poolObject.IsInPool) UnityEngine.Object.Destroy(_model);
             }

@@ -1,19 +1,24 @@
+using System;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
+using Il2CppInterop.Runtime.Injection;
+using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace BackpackGunSlot
 {
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     [BepInProcess("EscapeFromTarkov.exe")]
-    public sealed class Plugin : BaseUnityPlugin
+    public sealed class Plugin : BasePlugin
     {
         public const string PluginGuid = "com.20fpsguy.backpackgunslot";
         public const string PluginName = "BackpackGunSlot";
-        public const string PluginVersion = "1.3.0";
+        public const string PluginVersion = "2.0.0";
 
-        internal static ManualLogSource Log;
+        internal static new ManualLogSource Log;
 
         internal static ConfigEntry<bool> ModEnabled;
         internal static ConfigEntry<string> SlotName;
@@ -22,9 +27,9 @@ namespace BackpackGunSlot
         internal static ConfigEntry<LootSlotPlacement> LootSlot;
         private Harmony _harmony;
 
-        private void Awake()
+        public override void Load()
         {
-            Log = Logger;
+            Log = base.Log;
 
             ModEnabled = Config.Bind("General", "Enabled", true,
                 "Show the gun slot of your backpack in the inventory.");
@@ -43,21 +48,41 @@ namespace BackpackGunSlot
             DebugLogging = Config.Bind("General", "Debug logging", false,
                 "Write extra details about the slot to the log.");
 
+            ClassInjector.RegisterTypeInIl2Cpp<BackpackSlotMarker>();
+            ClassInjector.RegisterTypeInIl2Cpp<BackpackSlotBinding>();
+            ClassInjector.RegisterTypeInIl2Cpp<LooseSlotSync>();
+            ClassInjector.RegisterTypeInIl2Cpp<BackpackSlotTooltip>(new RegisterTypeOptions
+            {
+                Interfaces = new[] { typeof(IPointerEnterHandler), typeof(IPointerExitHandler) }
+            });
+
             _harmony = new Harmony(PluginGuid);
-            _harmony.PatchAll(typeof(Plugin).Assembly);
+            // One class at a time, so a moved game method only costs its own feature.
+            foreach (var type in typeof(Plugin).Assembly.GetTypes())
+            {
+                try { _harmony.CreateClassProcessor(type).Patch(); }
+                catch (Exception e) { Log.LogError($"Patch {type.Name} failed: {e}"); }
+            }
             GunOnPack.Feature.Start(Config);
+            AddComponent<Driver>();
             Log.LogInfo($"{PluginName} {PluginVersion} loaded");
         }
 
-        private void LateUpdate() => GunOnPack.Feature.Tick();
-
-        private void OnDestroy()
+        public override bool Unload()
         {
             GunOnPack.Feature.Stop();
-            foreach (var binding in UnityEngine.Resources.FindObjectsOfTypeAll<BackpackSlotBinding>())
+            foreach (var binding in Resources.FindObjectsOfTypeAll<BackpackSlotBinding>())
                 binding.Shutdown();
             _harmony?.UnpatchSelf();
             SlotIcons.Clear();
+            return true;
         }
+    }
+
+    internal sealed class Driver : MonoBehaviour
+    {
+        public Driver(IntPtr pointer) : base(pointer) { }
+
+        private void LateUpdate() => GunOnPack.Feature.Tick();
     }
 }

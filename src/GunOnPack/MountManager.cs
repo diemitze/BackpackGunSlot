@@ -4,6 +4,7 @@ using EFT;
 using EFT.CameraControl;
 using EFT.Interactive;
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 
 namespace BackpackGunSlot.GunOnPack
@@ -21,13 +22,14 @@ namespace BackpackGunSlot.GunOnPack
 
         internal void Track(LootItem loot)
         {
-            if (loot.Item is CompoundItem pack && Mount.GunSlot(pack) != null) Add(new LooseMount(loot, pack), loot);
+            var pack = loot.Item?.TryCast<CompoundItem>();
+            if (pack != null && Mount.GunSlot(pack) != null) Add(new LooseMount(loot, pack), loot);
         }
 
-        internal void Forget(object owner)
+        internal void Forget(Il2CppObjectBase owner)
         {
             for (int i = _mounts.Count - 1; i >= 0; i--)
-                if (ReferenceEquals(_mounts[i].Owner, owner)) RemoveAt(i);
+                if (Interop.Same(_mounts[i].Owner, owner)) RemoveAt(i);
         }
 
         internal void ClearAll()
@@ -42,6 +44,7 @@ namespace BackpackGunSlot.GunOnPack
 
         internal void Tick()
         {
+            Mount.DrainAbandoned();
             if (_mounts.Count == 0) return;
             float now = Time.unscaledTime;
             if (Feature.Debugging && now >= _nextReport) Report(now);
@@ -79,7 +82,7 @@ namespace BackpackGunSlot.GunOnPack
             }
         }
 
-        private void Add(Mount mount, object owner)
+        private void Add(Mount mount, Il2CppObjectBase owner)
         {
             Forget(owner);
             // Staggered, so a wave of spawns does not all poll on one frame.

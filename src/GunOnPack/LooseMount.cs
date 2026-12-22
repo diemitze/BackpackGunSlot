@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Generic;
 using EFT.Interactive;
 using EFT.InventoryLogic;
+using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -9,8 +9,6 @@ namespace BackpackGunSlot.GunOnPack
 {
     internal sealed class LooseMount : Mount
     {
-        private static readonly List<MeshRenderer> Found = new List<MeshRenderer>();
-
         private readonly LootItem _loot;
         private readonly CompoundItem _pack;
         private Transform _meshTransform;
@@ -21,8 +19,8 @@ namespace BackpackGunSlot.GunOnPack
             _pack = pack;
         }
 
-        internal override object Owner => _loot;
-        internal override bool Alive => _loot != null && ReferenceEquals(_loot.Item, _pack);
+        internal override Il2CppObjectBase Owner => _loot;
+        internal override bool Alive => _loot != null && Interop.Same(_loot.Item, _pack);
         protected override bool Wanted => Feature.ShowDropped.Value;
         protected override bool CanStand => true;
         protected override CompoundItem Pack => _pack;
@@ -31,16 +29,14 @@ namespace BackpackGunSlot.GunOnPack
         {
             MeshRenderer best = null;
             int most = 0;
-            _loot.GetComponentsInChildren(false, Found);
-            foreach (var r in Found)
+            foreach (var r in _loot.GetComponentsInChildren<MeshRenderer>(false))
             {
-                if (r.shadowCastingMode == ShadowCastingMode.ShadowsOnly ||
-                    !r.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null ||
+                var filter = r.GetComponent<MeshFilter>();
+                if (r.shadowCastingMode == ShadowCastingMode.ShadowsOnly || filter == null || filter.sharedMesh == null ||
                     filter.sharedMesh.vertexCount <= most) continue;
                 most = filter.sharedMesh.vertexCount;
                 best = r;
             }
-            Found.Clear();
             return best;
         }
 
@@ -52,7 +48,8 @@ namespace BackpackGunSlot.GunOnPack
             waiting = false;
             Lean = 0f;
             _meshTransform = renderer.transform;
-            var mesh = renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+            var filter = renderer.GetComponent<MeshFilter>();
+            var mesh = filter != null ? filter.sharedMesh : null;
             if (mesh == null) return false;
             var bounds = mesh.bounds;
 

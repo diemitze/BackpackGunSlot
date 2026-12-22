@@ -1,6 +1,8 @@
 using System;
 using BepInEx.Configuration;
+using Il2CppInterop.Runtime;
 using UnityEngine;
+using UnityEngine.Events;
 
 namespace BackpackGunSlot.GunOnPack
 {
@@ -18,6 +20,7 @@ namespace BackpackGunSlot.GunOnPack
 
         private static ConfigFile _config;
         private static EventHandler<SettingChangedEventArgs> _settingChanged;
+        private static UnityAction _render;
 
         internal static bool Debugging => Plugin.DebugLogging.Value;
         internal static string SlotName => Plugin.SlotName.Value?.Trim() ?? "";
@@ -42,7 +45,8 @@ namespace BackpackGunSlot.GunOnPack
             _settingChanged = (_, __) => Manager?.SettingsChanged();
             config.SettingChanged += _settingChanged;
             // After every LateUpdate, so the pack's bones have their final pose for the frame.
-            Application.onBeforeRender += Render;
+            _render = DelegateSupport.ConvertDelegate<UnityAction>(new Action(Render));
+            Application.add_onBeforeRender(_render);
         }
 
         internal static void Tick() => Manager?.Tick();
@@ -51,7 +55,8 @@ namespace BackpackGunSlot.GunOnPack
 
         internal static void Stop()
         {
-            Application.onBeforeRender -= Render;
+            if (_render != null) Application.remove_onBeforeRender(_render);
+            _render = null;
             if (_config != null && _settingChanged != null) _config.SettingChanged -= _settingChanged;
             _config = null;
             _settingChanged = null;

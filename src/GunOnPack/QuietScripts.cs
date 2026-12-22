@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using EFT.AssetsManager;
 using EFT.CameraControl;
+using Il2CppInterop.Runtime;
 using UnityEngine;
 
 namespace BackpackGunSlot.GunOnPack
@@ -10,17 +10,14 @@ namespace BackpackGunSlot.GunOnPack
     // Off while mounted (OpticSight.OnEnable clears the player's reticle). Restored before pooling.
     internal static class QuietScripts
     {
-        private const BindingFlags Declared =
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-
         private static readonly string[] PerFrame = { "Update", "LateUpdate", "FixedUpdate", "OnWillRenderObject", "OnRenderObject" };
-        private static readonly Dictionary<Type, bool> Known = new Dictionary<Type, bool>();
+        private static readonly Dictionary<IntPtr, bool> Known = new Dictionary<IntPtr, bool>();
 
         internal static void Quiet(GameObject model, List<Behaviour> quieted)
         {
             quieted.Clear();
             foreach (var behaviour in model.GetComponentsInChildren<Behaviour>(true))
-                if (behaviour != null && behaviour.enabled && ShouldQuiet(behaviour.GetType()))
+                if (behaviour != null && behaviour.enabled && ShouldQuiet(behaviour))
                 {
                     behaviour.enabled = false;
                     quieted.Add(behaviour);
@@ -34,26 +31,28 @@ namespace BackpackGunSlot.GunOnPack
             quieted.Clear();
         }
 
-        internal static bool ShouldQuiet(Type type)
+        // GetType() only names the declared wrapper, so this asks IL2CPP for the real class.
+        private static bool ShouldQuiet(Behaviour behaviour)
         {
+            IntPtr type = IL2CPP.il2cpp_object_get_class(behaviour.Pointer);
             if (Known.TryGetValue(type, out bool quiet)) return quiet;
-            if (typeof(WeaponPrefab).IsAssignableFrom(type) || typeof(AssetPoolObject).IsAssignableFrom(type))
+            if (behaviour.TryCast<WeaponPrefab>() != null || behaviour.TryCast<AssetPoolObject>() != null)
                 quiet = false; // the pool's own bookkeeping
-            else if (typeof(Animator).IsAssignableFrom(type) || typeof(Light).IsAssignableFrom(type) ||
-                     typeof(AudioSource).IsAssignableFrom(type) || typeof(LaserBeam).IsAssignableFrom(type) ||
-                     typeof(CollimatorSight).IsAssignableFrom(type) || typeof(OpticSight).IsAssignableFrom(type))
+            else if (behaviour.TryCast<Animator>() != null || behaviour.TryCast<Light>() != null ||
+                     behaviour.TryCast<AudioSource>() != null || behaviour.TryCast<LaserBeam>() != null ||
+                     behaviour.TryCast<CollimatorSight>() != null || behaviour.TryCast<OpticSight>() != null)
                 quiet = true;
-            else if (typeof(MonoBehaviour).IsAssignableFrom(type))
+            else if (behaviour.TryCast<MonoBehaviour>() != null)
                 quiet = HasPerFrameWork(type);
             Known[type] = quiet;
             return quiet;
         }
 
-        private static bool HasPerFrameWork(Type type)
+        private static bool HasPerFrameWork(IntPtr type)
         {
-            for (var t = type; t != null && t != typeof(MonoBehaviour); t = t.BaseType)
-                foreach (string name in PerFrame)
-                    if (t.GetMethod(name, Declared, null, Type.EmptyTypes, null) != null) return true;
+            // Searches the parent classes too.
+            foreach (string name in PerFrame)
+                if (IL2CPP.il2cpp_class_get_method_from_name(type, name, 0) != IntPtr.Zero) return true;
             return false;
         }
     }

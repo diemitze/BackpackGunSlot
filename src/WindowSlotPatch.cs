@@ -1,10 +1,12 @@
 using System;
 using System.Linq;
-using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.DragAndDrop;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Attributes;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -21,7 +23,7 @@ namespace BackpackGunSlot
             try
             {
                 LoosePackSlot.Attach(__instance.transform, __instance._containedGrids, __instance._itemContext, __0, __2, __3,
-                    __instance.UI.AddDisposable, "BackpackGunSlot_Window", inLootPanel: false);
+                    __instance.UI, "BackpackGunSlot_Window", inLootPanel: false);
             }
             catch (Exception e) { Plugin.Log.LogError("Backpack window slot failed: " + e); }
         }
@@ -36,9 +38,9 @@ namespace BackpackGunSlot
             try
             {
                 var panel = __instance._simplePanel;
-                if (panel == null || __0 is Stash) return;
+                if (panel == null || __0?.TryCast<Stash>() != null) return;
                 LoosePackSlot.Attach(panel._gridsContainer, panel._containedGridsView, __instance._itemContext, __0, __1,
-                    ItemUiContext.Instance, __instance.UI.AddDisposable, "BackpackGunSlot_Loot", inLootPanel: true);
+                    ItemUiContext.Instance, __instance.UI, "BackpackGunSlot_Loot", inLootPanel: true);
             }
             catch (Exception e) { Plugin.Log.LogError("Backpack loot panel slot failed: " + e); }
         }
@@ -50,30 +52,32 @@ namespace BackpackGunSlot
         private static SlotView _specTemplate, _weaponTemplate, _holsterTemplate;
 
         internal static void Attach(Transform host, ContainedGridsView grids, ItemContext context, CompoundItem pack,
-            ItemController controller, ItemUiContext uiContext, Action<Action> addDisposable, string name, bool inLootPanel)
+            ItemController controller, ItemUiContext uiContext, UIParent ui, string name, bool inLootPanel)
         {
             if (!Plugin.ModEnabled.Value || pack?.Slots == null || grids == null) return;
             var slot = pack.Slots.FirstOrDefault(BackpackWeaponSlot.Matches);
             if (slot == null) return;
-            if (pack.CurrentAddress?.Container is Slot { ParentItem: InventoryEquipment }) return;
+            var parentSlot = pack.CurrentAddress?.Container?.TryCast<Slot>();
+            if (parentSlot?.ParentItem?.TryCast<InventoryEquipment>() != null) return;
 
             var gun = BackpackSlotIcon.Of(slot);
             var weaponTemplate = FindWeaponTemplate(gun == GunClass.Pistol);
             // A slot that was never laid out has no size to copy.
-            if (weaponTemplate != null && ((RectTransform)weaponTemplate.transform).rect.width < 10f)
+            if (weaponTemplate != null && weaponTemplate.Rt().rect.width < 10f)
             {
                 // Re-pick next time, a different tab may have been laid out by then.
                 _weaponTemplate = _holsterTemplate = null;
                 weaponTemplate = null;
             }
-            var template = weaponTemplate ?? FindSpecTemplate();
+            var template = weaponTemplate != null ? weaponTemplate : FindSpecTemplate();
             if (template == null) return;
             bool right = inLootPanel && Plugin.LootSlot.Value == LootSlotPlacement.Right;
             bool upright = right && weaponTemplate != null && gun != GunClass.Pistol;
             // Loot panel layout would put the slot under a container shorter than its grids, so place by hand.
             bool stacked = !inLootPanel && host.GetComponent<VerticalLayoutGroup>() != null;
 
-            var holder = new GameObject(name, typeof(RectTransform), typeof(LayoutElement)).GetComponent<RectTransform>();
+            var holder = new GameObject(name, Il2CppType.Of<RectTransform>(), Il2CppType.Of<LayoutElement>())
+                .GetComponent<RectTransform>();
             holder.SetParent(host, false);
             holder.SetAsLastSibling();
             holder.anchorMin = holder.anchorMax = holder.pivot = new Vector2(0, 1);
@@ -92,13 +96,15 @@ namespace BackpackGunSlot
             }
             view.gameObject.AddComponent<BackpackSlotMarker>().Vertical = upright;
             view.gameObject.AddComponent<BackpackSlotTooltip>().Bind(slot);
-            view.Show(slot, context, controller, uiContext, null, null);
+            view.Show(slot, context, controller, uiContext, null, null, false);
             if (view._headerText != null) view._headerText.text = Plugin.Caption.Value;
-            if (view._slotHeader?._headerText != null) view._slotHeader._headerText.text = Plugin.Caption.Value;
-            var viewLayout = view.GetComponent<LayoutElement>() ?? view.gameObject.AddComponent<LayoutElement>();
+            if (view._slotHeader != null && view._slotHeader._headerText != null)
+                view._slotHeader._headerText.text = Plugin.Caption.Value;
+            var viewLayout = view.GetComponent<LayoutElement>();
+            if (viewLayout == null) viewLayout = view.gameObject.AddComponent<LayoutElement>();
             viewLayout.ignoreLayout = true;
 
-            var rect = (RectTransform)view.transform;
+            var rect = view.Rt();
             rect.localScale = Vector3.one;
             rect.localRotation = Quaternion.identity;
             if (weaponTemplate != null) FitWeaponSlot(holder, view, weaponTemplate, gun, upright);
@@ -110,8 +116,9 @@ namespace BackpackGunSlot
             }
 
             var sync = host.gameObject.AddComponent<LooseSlotSync>();
-            sync.Bind(holder, view, layout, grids, stacked, right, pack, controller, inLootPanel ? (RectTransform)host : null);
-            addDisposable(() =>
+            sync.Bind(holder, view, layout, grids, stacked, right, pack, controller,
+                inLootPanel ? host.AsRect() : null);
+            ui.AddDisposable((Il2CppSystem.Action)(Action)(() =>
             {
                 if (sync != null)
                 {
@@ -131,15 +138,15 @@ namespace BackpackGunSlot
                         UnityEngine.Object.Destroy(holder.gameObject);
                     }
                 }
-            });
+            }));
             if (Plugin.DebugLogging.Value)
-                Plugin.Log.LogDebug($"{name} slot on {pack.TemplateId}, stacked={stacked}, right={right}, upright={upright}");
+                Plugin.Log.LogDebug($"{name} slot on {pack.StringTemplateId}, stacked={stacked}, right={right}, upright={upright}");
         }
 
         // Fills the holder like the worn pack's slot, clipped by the panel's scroll mask.
         private static void FitWeaponSlot(RectTransform holder, SlotView view, SlotView template, GunClass gun, bool upright)
         {
-            var size = ((RectTransform)template.transform).rect.size;
+            var size = template.Rt().rect.size;
             if (upright)
             {
                 float length = Mathf.Max(size.x, size.y) * (gun == GunClass.Smg ? BackpackSlotBinding.SmgLength : 1f);
@@ -147,7 +154,7 @@ namespace BackpackGunSlot
             }
             // Sized first: the upright item area stretches over the holder.
             holder.sizeDelta = size;
-            var rect = (RectTransform)view.transform;
+            var rect = view.Rt();
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0, 1);
             rect.anchoredPosition = Vector2.zero;
             rect.sizeDelta = size;
@@ -161,7 +168,8 @@ namespace BackpackGunSlot
                 place.localRotation = Quaternion.identity;
                 view.ScaleItem(place.rect.size);
             }
-            var ghost = BackpackSlotIcon.For(gun) ?? template.SlotBackImage?.sprite;
+            var ghost = BackpackSlotIcon.For(gun);
+            if (ghost == null && template.SlotBackImage != null) ghost = template.SlotBackImage.sprite;
             if (view.SlotBackImage != null && ghost != null) view.SetSlotBackImage(ghost);
             if (upright) BackpackSlotBinding.ConfigurePortraitBackground(view, size);
             else if (view.SlotBackImage != null) FitLandscapeBackground(view.SlotBackImage);
@@ -221,12 +229,16 @@ namespace BackpackGunSlot
         private ItemController _controller;
         private LayoutElement _grow;
         private ILayoutElement[] _hostElements;
-        private static readonly Vector3[] Corners = new Vector3[4];
+        private Il2CppStructArray<Vector3> _corners;
+
+        public LooseSlotSync(IntPtr pointer) : base(pointer) { }
 
         // Kept tall enough to hold the slot, or on a short screen it could sit past the scroll range.
+        [HideFromIl2Cpp]
         internal void Bind(RectTransform holder, SlotView view, LayoutElement layout, ContainedGridsView grids,
             bool stacked, bool right, CompoundItem pack, ItemController controller, RectTransform grow)
         {
+            _corners = new Il2CppStructArray<Vector3>(4);
             _holder = holder;
             _view = view;
             _layout = layout;
@@ -239,13 +251,14 @@ namespace BackpackGunSlot
             _controller = controller;
             if (grow != null)
             {
-                _hostElements = grow.GetComponents<ILayoutElement>();
+                _hostElements = grow.GetComponents<ILayoutElement>().ToArray();
                 _grow = grow.gameObject.AddComponent<LayoutElement>();
                 _grow.layoutPriority = 2;
             }
             LateUpdate();
         }
 
+        [HideFromIl2Cpp]
         internal void Release()
         {
             if (_grow != null) Destroy(_grow);
@@ -265,37 +278,36 @@ namespace BackpackGunSlot
             FitHeader();
             if (_stacked) return;
 
-            var parent = (RectTransform)_holder.parent;
+            var parent = _holder.parent.AsRect();
             GridBounds(parent, out Vector2 min, out Vector2 max);
             float gap = BackpackSlotBinding.SlotGap, width = _holder.rect.width;
             var at = new Vector2(min.x, min.y - gap);
             if (_right && FitsRight(parent, max.x + gap + width)) at = new Vector2(max.x + gap, max.y);
-            if (((Vector2)_holder.localPosition - at).sqrMagnitude > .25f) _holder.localPosition = at;
+            Vector3 current = _holder.localPosition;
+            if ((new Vector2(current.x, current.y) - at).sqrMagnitude > .25f) _holder.localPosition = new Vector3(at.x, at.y, 0);
             if (_grow == null) return;
 
-            float needed = parent.rect.yMax - (at.y - _holder.rect.height);
-            foreach (var element in _hostElements)
-                if (!(element is Behaviour { enabled: false }) && !(element is UnityEngine.Object o && o == null))
-                    needed = Mathf.Max(needed, Mathf.Max(element.minHeight, element.preferredHeight));
+            float needed = BackpackSlotBinding.WithLayoutHeight(parent.rect.yMax - (at.y - _holder.rect.height), _hostElements);
             if (Mathf.Abs(_grow.minHeight - needed) > .5f) _grow.minHeight = needed;
         }
 
         // Header draws above the slot's rect: lower the slot and grow the holder. Measured every frame.
+        [HideFromIl2Cpp]
         private void FitHeader()
         {
-            var rect = (RectTransform)_view.transform;
+            var rect = _view.Rt();
             // Stretched over the holder (upright), it already leaves room for its header.
             if (rect.anchorMin != rect.anchorMax) return;
-            rect.GetWorldCorners(Corners);
-            float top = _holder.InverseTransformPoint(Corners[1]).y, bottom = _holder.InverseTransformPoint(Corners[0]).y;
+            rect.GetWorldCorners(_corners);
+            float top = _holder.InverseTransformPoint(_corners[1]).y, bottom = _holder.InverseTransformPoint(_corners[0]).y;
             if (_view._slotHeader != null)
             {
-                ((RectTransform)_view._slotHeader.transform).GetWorldCorners(Corners);
-                top = Mathf.Max(top, _holder.InverseTransformPoint(Corners[1]).y);
+                _view._slotHeader.Rt().GetWorldCorners(_corners);
+                top = Mathf.Max(top, _holder.InverseTransformPoint(_corners[1]).y);
             }
             if (Mathf.Abs(top) > .5f)
             {
-                rect.anchoredPosition -= new Vector2(0, top);
+                rect.anchoredPosition = rect.anchoredPosition - new Vector2(0, top);
                 bottom -= top;
             }
             var size = new Vector2(_holder.sizeDelta.x, -bottom);
@@ -308,6 +320,7 @@ namespace BackpackGunSlot
         }
 
         // The grids themselves: the container's own rect can be shorter than its rows of grids.
+        [HideFromIl2Cpp]
         private void GridBounds(RectTransform parent, out Vector2 min, out Vector2 max)
         {
             min = new Vector2(float.MaxValue, float.MaxValue);
@@ -316,24 +329,27 @@ namespace BackpackGunSlot
                 foreach (var grid in _grids.GridViews)
                 {
                     if (grid == null || !grid.gameObject.activeInHierarchy) continue;
-                    var gridRect = (RectTransform)grid.transform;
+                    var gridRect = grid.Rt();
                     if (gridRect.rect.width <= 0) continue;
-                    gridRect.GetWorldCorners(Corners);
-                    min = Vector2.Min(min, parent.InverseTransformPoint(Corners[0]));
-                    max = Vector2.Max(max, parent.InverseTransformPoint(Corners[2]));
+                    gridRect.GetWorldCorners(_corners);
+                    min = Vector2.Min(min, Flat(parent.InverseTransformPoint(_corners[0])));
+                    max = Vector2.Max(max, Flat(parent.InverseTransformPoint(_corners[2])));
                 }
             if (min.x <= max.x) return;
-            ((RectTransform)_grids.transform).GetWorldCorners(Corners);
-            min = parent.InverseTransformPoint(Corners[0]);
-            max = parent.InverseTransformPoint(Corners[2]);
+            _grids.Rt().GetWorldCorners(_corners);
+            min = Flat(parent.InverseTransformPoint(_corners[0]));
+            max = Flat(parent.InverseTransformPoint(_corners[2]));
         }
 
+        private static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.y);
+
         // Within the panel's visible width, so a narrow screen puts the slot below instead.
+        [HideFromIl2Cpp]
         private bool FitsRight(RectTransform parent, float right)
         {
             if (_clip == null) return true;
-            _clip.GetWorldCorners(Corners);
-            return right <= parent.InverseTransformPoint(Corners[2]).x;
+            _clip.GetWorldCorners(_corners);
+            return right <= parent.InverseTransformPoint(_corners[2]).x;
         }
     }
 }
