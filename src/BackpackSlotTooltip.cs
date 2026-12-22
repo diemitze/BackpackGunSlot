@@ -10,7 +10,7 @@ using UnityEngine.EventSystems;
 namespace BackpackGunSlot
 {
     // The ghost only shows the biggest class, so the tooltip lists them all.
-    internal sealed class BackpackSlotTooltip : MonoBehaviour
+    internal sealed class BackpackSlotTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
         private static readonly (string Id, string Name)[] Classes =
         {

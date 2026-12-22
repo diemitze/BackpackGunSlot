@@ -51,10 +51,7 @@ namespace BackpackGunSlot
             ClassInjector.RegisterTypeInIl2Cpp<BackpackSlotMarker>();
             ClassInjector.RegisterTypeInIl2Cpp<BackpackSlotBinding>();
             ClassInjector.RegisterTypeInIl2Cpp<LooseSlotSync>();
-            ClassInjector.RegisterTypeInIl2Cpp<BackpackSlotTooltip>(new RegisterTypeOptions
-            {
-                Interfaces = new[] { typeof(IPointerEnterHandler), typeof(IPointerExitHandler) }
-            });
+            ClassInjector.RegisterTypeInIl2Cpp<BackpackSlotTooltip>();
 
             _harmony = new Harmony(PluginGuid);
             // One class at a time, so a moved game method only costs its own feature.
