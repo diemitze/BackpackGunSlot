@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.InteropServices;
-using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -27,31 +25,20 @@ namespace BackpackGunSlot.GunOnPack
     // Per-mesh cache. Unreadable meshes (common for modded packs) are read back from the GPU once.
     internal static class PackMeshes
     {
-        private sealed class Readback
-        {
-            internal readonly Dictionary<int, byte[]> Streams = new Dictionary<int, byte[]>();
-            internal int Pending;
-            internal bool Failed;
-            internal string Why;
-        }
-
         // Keyed by native pointer, wrappers don't hash by identity.
         private static readonly Dictionary<IntPtr, MeshData> Ready = new Dictionary<IntPtr, MeshData>();
-        private static readonly Dictionary<IntPtr, Readback> Reading = new Dictionary<IntPtr, Readback>();
         private static readonly Dictionary<IntPtr, Mesh> Unusable = new Dictionary<IntPtr, Mesh>();
 
         internal static void Clear()
         {
             Ready.Clear();
-            Reading.Clear();
             Unusable.Clear();
         }
 
-        // False while a GPU readback is pending, or if the mesh cannot be read at all.
-        internal static bool TryGet(Mesh mesh, int boneCount, out MeshData data, out bool waiting)
+        // False if the mesh cannot be read at all.
+        internal static bool TryGet(Mesh mesh, int boneCount, out MeshData data)
         {
             data = null;
-            waiting = false;
             if (mesh == null || mesh.vertexCount == 0 || Unusable.ContainsKey(mesh.Pointer)) return false;
             if (Ready.TryGetValue(mesh.Pointer, out data)) return true;
             bool skinned = boneCount > 0;
@@ -70,15 +57,7 @@ namespace BackpackGunSlot.GunOnPack
                     return true;
                 }
                 // No CPU copy (common for modded packs): read it back from the graphics card.
-                if (!Reading.TryGetValue(mesh.Pointer, out var read))
-                {
-                    read = Start(mesh, skinned);
-                    Reading[mesh.Pointer] = read;
-                }
-                if (read.Failed) throw new InvalidOperationException(read.Why ?? "readback failed");
-                if (read.Pending > 0) { waiting = true; return false; }
-                Reading.Remove(mesh.Pointer);
-                data = Decode(mesh, read, boneCount);
+                data = Decode(mesh, Read(mesh, skinned), boneCount);
                 Keep(mesh, data);
                 if (Feature.Debugging)
                     Plugin.Log.LogInfo($"Read unreadable mesh {mesh.name} from the graphics card: {data.Vertices.Length} vertices");
@@ -86,7 +65,6 @@ namespace BackpackGunSlot.GunOnPack
             }
             catch (Exception e)
             {
-                Reading.Remove(mesh.Pointer);
                 Unusable[mesh.Pointer] = mesh;
                 Plugin.Log.LogWarning($"Could not read pack mesh {mesh.name}, using its bounds: {e.Message}");
                 data = null;
@@ -119,62 +97,29 @@ namespace BackpackGunSlot.GunOnPack
             return streams.ToArray();
         }
 
-        private static Readback Start(Mesh mesh, bool skinned)
+        private static Dictionary<int, byte[]> Read(Mesh mesh, bool skinned)
         {
-            var read = new Readback();
+            var read = new Dictionary<int, byte[]>();
             foreach (int stream in StreamsNeeded(mesh, skinned))
             {
-                if (read.Streams.ContainsKey(stream)) continue;
-                read.Streams[stream] = null;
-                var buffer = mesh.GetVertexBuffer(stream);
+                if (read.ContainsKey(stream)) continue;
+                // Async readback is stripped from this game. Always disposed: a kept buffer wrapper crashes on asset unload.
+                using var buffer = mesh.GetVertexBuffer(stream);
                 if (buffer == null) throw new InvalidOperationException("no vertex buffer " + stream);
-                if (!SystemInfo.supportsAsyncGPUReadback)
-                {
-                    // Rare: a one-off stall instead.
-                    using (buffer)
-                    {
-                        var bytes = new Il2CppStructArray<byte>(buffer.count * buffer.stride);
-                        buffer.GetData(bytes.Cast<Il2CppSystem.Array>());
-                        read.Streams[stream] = bytes.ToArray();
-                    }
-                    continue;
-                }
-                read.Pending++;
-                int s = stream;
-                Action<AsyncGPUReadbackRequest> done = request =>
-                {
-                    try
-                    {
-                        if (request.hasError) { read.Failed = true; read.Why = "the graphics card reported an error"; }
-                        else
-                        {
-                            var bytes = new byte[request.layerDataSize];
-                            Marshal.Copy(request.GetDataRaw(0), bytes, 0, bytes.Length);
-                            read.Streams[s] = bytes;
-                        }
-                    }
-                    catch (Exception e) { read.Failed = true; read.Why = e.Message; }
-                    finally
-                    {
-                        buffer.Dispose();
-                        // BepInEx walks every live wrapper when assets unload, a kept one crashes the game
-                        buffer = null;
-                        read.Pending--;
-                    }
-                };
-                AsyncGPUReadback.Request(buffer,
-                    DelegateSupport.ConvertDelegate<Il2CppSystem.Action<AsyncGPUReadbackRequest>>(done));
+                var bytes = new Il2CppStructArray<byte>(buffer.count * buffer.stride);
+                buffer.GetData(bytes.Cast<Il2CppSystem.Array>());
+                read[stream] = bytes.ToArray();
             }
             return read;
         }
 
-        private static MeshData Decode(Mesh mesh, Readback read, int boneCount)
+        private static MeshData Decode(Mesh mesh, Dictionary<int, byte[]> read, int boneCount)
         {
             int n = mesh.vertexCount;
             int ps = mesh.GetVertexAttributeStream(VertexAttribute.Position);
             var data = new MeshData
             {
-                Vertices = VertexDecode.Positions(read.Streams[ps], mesh.GetVertexBufferStride(ps),
+                Vertices = VertexDecode.Positions(read[ps], mesh.GetVertexBufferStride(ps),
                     mesh.GetVertexAttributeOffset(VertexAttribute.Position), mesh.GetVertexAttributeFormat(VertexAttribute.Position),
                     mesh.GetVertexAttributeDimension(VertexAttribute.Position), n)
             };
@@ -196,14 +141,14 @@ namespace BackpackGunSlot.GunOnPack
             if (mesh.HasVertexAttribute(VertexAttribute.BlendWeight))
             {
                 int ws = mesh.GetVertexAttributeStream(VertexAttribute.BlendWeight);
-                w = read.Streams[ws];
+                w = read[ws];
                 wStride = mesh.GetVertexBufferStride(ws);
                 wOffset = mesh.GetVertexAttributeOffset(VertexAttribute.BlendWeight);
                 wFormat = mesh.GetVertexAttributeFormat(VertexAttribute.BlendWeight);
                 wDim = mesh.GetVertexAttributeDimension(VertexAttribute.BlendWeight);
             }
             data.Weights = VertexDecode.Weights(w, wStride, wOffset, wFormat, wDim,
-                read.Streams[ix], mesh.GetVertexBufferStride(ix),
+                read[ix], mesh.GetVertexBufferStride(ix),
                 mesh.GetVertexAttributeOffset(VertexAttribute.BlendIndices), mesh.GetVertexAttributeFormat(VertexAttribute.BlendIndices),
                 mesh.GetVertexAttributeDimension(VertexAttribute.BlendIndices), n, boneCount);
             data.Bindposes = mesh.bindposes.ToArray();

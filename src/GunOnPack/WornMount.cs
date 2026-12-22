@@ -66,12 +66,11 @@ namespace BackpackGunSlot.GunOnPack
             return best;
         }
 
-        protected override bool Measure(Renderer renderer, out PackFrame frame, out Box box, out Vector3[] points, out bool waiting)
+        protected override bool Measure(Renderer renderer, out PackFrame frame, out Box box, out Vector3[] points)
         {
             frame = default;
             box = default;
             points = null;
-            waiting = false;
             Lean = 0f;
             _skin = renderer.Cast<SkinnedMeshRenderer>();
             _rootBone = _skin.rootBone;
@@ -81,8 +80,8 @@ namespace BackpackGunSlot.GunOnPack
                 if (bone == null) return false;
 
             var mesh = _skin.sharedMesh;
-            if (!PackMeshes.TryGet(mesh, _bones.Length, out var data, out waiting) || data.Bindposes.Length != _bones.Length)
-                return !waiting && MeasureBounds(out frame, out box);
+            if (!PackMeshes.TryGet(mesh, _bones.Length, out var data) || data.Bindposes.Length != _bones.Length)
+                return MeasureBounds(out frame, out box);
             _bindposes = data.Bindposes;
             _vertices = data.Vertices;
             _weights = data.Weights;

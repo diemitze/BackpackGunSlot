@@ -80,8 +80,8 @@ namespace BackpackGunSlot.GunOnPack
 
         protected abstract Renderer FindPackRenderer();
 
-        // Points are null if the mesh cannot be read; waiting while it is read back from the GPU.
-        protected abstract bool Measure(Renderer renderer, out PackFrame frame, out Box box, out Vector3[] points, out bool waiting);
+        // Points are null if the mesh cannot be read.
+        protected abstract bool Measure(Renderer renderer, out PackFrame frame, out Box box, out Vector3[] points);
 
         protected abstract object Attach(Vector3 meshPoint);
 
@@ -346,11 +346,9 @@ namespace BackpackGunSlot.GunOnPack
             _placed = false;
             _packRenderer = FindPackRenderer();
             Box pack = default;
-            bool waiting = false;
-            if (_packRenderer == null || !Measure(_packRenderer, out _frame, out pack, out _packPoints, out waiting))
+            if (_packRenderer == null || !Measure(_packRenderer, out _frame, out pack, out _packPoints))
             {
-                State(_packRenderer == null ? "waiting: no pack model"
-                    : waiting ? "waiting: reading the pack mesh" : "waiting: pack could not be measured");
+                State(_packRenderer == null ? "waiting: no pack model" : "waiting: pack could not be measured");
                 _pivot.SetActive(false);
                 return;
             }
@@ -563,7 +561,8 @@ namespace BackpackGunSlot.GunOnPack
             _offByModel = Array.Empty<bool>();
             _mainRenderer = null;
 
-            if (returnToPool && _model != null && _pivot != null && _model.transform.IsChildOf(_pivot.transform))
+            // No pivot: setting it up failed before it was parented.
+            if (returnToPool && _model != null && (_pivot == null || _model.transform.IsChildOf(_pivot.transform)))
             {
                 // The pool resets the gun's animator, which only works on an active object.
                 _model.transform.SetParent(null, false);

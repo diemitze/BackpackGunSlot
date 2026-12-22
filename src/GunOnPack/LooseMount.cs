@@ -40,12 +40,11 @@ namespace BackpackGunSlot.GunOnPack
             return best;
         }
 
-        protected override bool Measure(Renderer renderer, out PackFrame frame, out Box box, out Vector3[] points, out bool waiting)
+        protected override bool Measure(Renderer renderer, out PackFrame frame, out Box box, out Vector3[] points)
         {
             frame = default;
             box = default;
             points = null;
-            waiting = false;
             Lean = 0f;
             _meshTransform = renderer.transform;
             var filter = renderer.GetComponent<MeshFilter>();
@@ -53,7 +52,7 @@ namespace BackpackGunSlot.GunOnPack
             if (mesh == null) return false;
             var bounds = mesh.bounds;
 
-            if (PackMeshes.TryGet(mesh, 0, out var data, out waiting))
+            if (PackMeshes.TryGet(mesh, 0, out var data))
             {
                 if (!data.Measured)
                 {
@@ -70,8 +69,6 @@ namespace BackpackGunSlot.GunOnPack
                 Source = "dropped mesh";
                 return true;
             }
-            if (waiting) return false;
-
             Source = "bounds";
             frame = Placement.LooseFrame(bounds.size);
             var corners = new Box { Min = bounds.min, Max = bounds.max };
