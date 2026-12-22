@@ -27,6 +27,9 @@ namespace BackpackGunSlot.GunOnPack
 
         internal static void Start(ConfigFile config)
         {
+            // A headless host has no graphics device, and reading a mesh back from it takes the process down
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+
             Enabled = config.Bind(Section, "Show on pack", true,
                 Describe("Draw the gun in a backpack's gun slot on the pack itself.", order: 5));
             Side = config.Bind(Section, "Side", PackSide.Right,
