@@ -56,6 +56,9 @@ public class Tuner(
     // Weapons outside every mapped node (modded categories), found at load.
     private string[] _otherWeapons = [];
 
+    // The "Sealed weapon case" variants are event containers, not under the weapon case tpls.
+    private string[] _sealedCases = [];
+
     private readonly ConfigModel _config = LoadConfig(jsonUtil, modHelper);
 
     private static ConfigModel LoadConfig(JsonUtil jsonUtil, ModHelper modHelper)
@@ -87,6 +90,10 @@ public class Tuner(
             .OrderBy(t => t.MaxCells).ToList();
         var flares = FindFlareCartridges();
         _otherWeapons = FindUnmappedWeapons();
+        _sealedCases = templates.Items
+            .Where(kv => kv.Value.Name?.StartsWith("event_container_airdrop_", StringComparison.Ordinal) == true)
+            .Select(kv => kv.Key.ToString())
+            .ToArray();
         if (_otherWeapons.Length > 0)
         {
             logger.Info($"[BackpackGunSlot] {_otherWeapons.Length} weapon(s) outside the known categories, filed under '{OtherCategory}'");
@@ -254,7 +261,9 @@ public class Tuner(
             }
             else if (!string.IsNullOrEmpty(normalized) && Categories.TryGetValue(normalized, out var ids))
             {
-                result[normalized] = ids;
+                result[normalized] = normalized.Equals("WeaponCase", StringComparison.OrdinalIgnoreCase)
+                    ? [.. ids, .. _sealedCases]
+                    : ids;
             }
             else
             {
